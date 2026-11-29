@@ -396,6 +396,9 @@ export default function LandingPage() {
             <a href="#faq" className="hover:text-stone-800">
               FAQ
             </a>
+            <Link href="/team" className="hover:text-stone-800">
+              Team
+            </Link>
             <Link href="/login" className="hover:text-stone-800">
               Sign in
             </Link>

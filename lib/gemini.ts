@@ -1,10 +1,26 @@
-import { GoogleGenAI } from "@google/genai";
+import {
+  GoogleGenAI,
+  PartMediaResolutionLevel,
+  type Content,
+  type Part,
+} from "@google/genai";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
+import { createPromptLog, type PromptLog } from "@/lib/prompt-log";
+import { getStylePreset, getStyleReferenceBuffer } from "@/lib/styles";
 
 const MODEL = "gemini-3.1-flash-image";
+const DECISION_MODEL = "gemini-decision-1";
+
 function getAi() {
   return new GoogleGenAI({ apiKey: process.env.GOOGLE_AI_API_KEY! });
+}
+
+function getDecisionAi() {
+  return new GoogleGenAI({
+    apiKey: process.env.GOOGLE_AI_API_KEY!,
+    apiVersion: "v1beta",
+  });
 }
 
 // ─── Chat ────────────────────────────────────────────────────────────────────
@@ -71,52 +87,49 @@ export async function chat({
 
 // ─── Phase 1: Generate story beats (text only) ───────────────────────────────
 
-const storyBeatsSchema = z.object({
-  beat_one: z
-    .string()
-    .describe("Page 1 story beat — vivid prose, 3-5 sentences."),
-  beat_two: z
-    .string()
-    .describe("Page 2 story beat — vivid prose, 3-5 sentences."),
-  beat_three: z
-    .string()
-    .describe("Page 3 story beat — vivid prose, 3-5 sentences."),
-  beat_four: z
-    .string()
-    .describe("Page 4 story beat — vivid prose, 3-5 sentences."),
-  beat_five: z
-    .string()
-    .describe("Page 5 story beat — vivid prose, 3-5 sentences."),
-  beat_six: z
-    .string()
-    .describe("Page 6 story beat — vivid prose, 3-5 sentences."),
-  beat_seven: z
-    .string()
-    .describe("Page 7 story beat — vivid prose, 3-5 sentences."),
-  beat_eight: z
-    .string()
-    .describe("Page 8 story beat — vivid prose, 3-5 sentences."),
-  beat_nine: z
-    .string()
-    .describe("Page 9 story beat — vivid prose, 3-5 sentences."),
-  beat_ten: z
-    .string()
-    .describe("Page 10 story beat — vivid prose, 3-5 sentences."),
-  beat_eleven: z
-    .string()
-    .describe("Page 11 story beat — vivid prose, 3-5 sentences."),
-  beat_twelve: z
-    .string()
-    .describe("Page 12 story beat — vivid prose, 3-5 sentences."),
-});
+// Named keys rather than an array so the model can't return the wrong count.
+const PAGE_KEYS = [
+  "beat_one",
+  "beat_two",
+  "beat_three",
+  "beat_four",
+  "beat_five",
+  "beat_six",
+  "beat_seven",
+  "beat_eight",
+  "beat_nine",
+  "beat_ten",
+  "beat_eleven",
+  "beat_twelve",
+] as const;
+
+const storyBeatsSchema = z.object(
+  Object.fromEntries(
+    PAGE_KEYS.map((key, i) => [
+      key,
+      z.object({
+        text: z
+          .string()
+          .describe(`Page ${i + 1} story text — vivid prose, 3-5 sentences.`),
+        illustration: z
+          .string()
+          .describe(
+            `Page ${i + 1} illustration brief — ONE moment from this page as a single scene: who is in frame (by name), setting, action, framing, lighting, mood. 2-4 sentences. No signs or readable text.`,
+          ),
+      }),
+    ]),
+  ),
+);
 
 export async function generateStoryBeats({
   conversation,
   photoBuffers,
+  characters = [],
 }: {
   conversation: ConversationMessage[];
   photoBuffers: Buffer[];
-}): Promise<string[]> {
+  characters?: Array<{ name: string; description: string }>;
+}): Promise<Array<{ text: string; illustration: string }>> {
   const transcript = conversation
     .map((m) => `${m.role === "user" ? "Person" : "Interviewer"}: ${m.text}`)
     .join("\n\n");
@@ -128,17 +141,28 @@ export async function generateStoryBeats({
     },
   }));
 
+  const castBlock = characters.length
+    ? `\n\nCast of characters (use these EXACT names in illustration briefs whenever they appear — never substitute generic labels like "her partner" or "the narrator"):\n${characters.map((c) => `- ${c.name}: ${c.description}`).join("\n")}`
+    : "";
+
   const prompt = [
     {
       text: `You are a creative author turning someone's memories into a printed storybook.
 
 Here is the interview transcript:
 
-${transcript}
+${transcript}${castBlock}
 
 ${photoBuffers.length > 0 ? `I'm also providing ${photoBuffers.length} photos from the trip for context.` : ""}
 
-Write 12 story beats — short, vivid prose passages of 3-5 sentences each. Together they should tell the full arc of the story: arrival, experiences, people, moments, feelings, and reflection. Each beat will occupy one page of a printed book.`,
+Write 12 story beats — short, vivid prose passages of 3-5 sentences each. Together they should tell the full arc of the story: arrival, experiences, people, moments, feelings, and reflection. Each beat will occupy one page of a printed book.
+
+For each page, also write an illustration brief for the illustrator. Pick the single most visual moment from that page and describe it as one scene — never several moments.
+- Name who is in frame using their exact cast name above.
+- Describe the setting, the action, the framing (wide, medium, or close-up), the lighting or time of day, and the mood. Vary the framing across pages.
+- Describe it as an illustrated scene, never as a "photograph".
+- Never mention photo filenames or labels like "image_1.png" or "as seen in image_2".
+- Never ask for signs, readable text, or logos.`,
     },
     ...photoParts,
   ];
@@ -158,20 +182,7 @@ Write 12 story beats — short, vivid prose passages of 3-5 sentences each. Toge
       });
 
       const data = storyBeatsSchema.parse(JSON.parse(response.text!));
-      return [
-        data.beat_one,
-        data.beat_two,
-        data.beat_three,
-        data.beat_four,
-        data.beat_five,
-        data.beat_six,
-        data.beat_seven,
-        data.beat_eight,
-        data.beat_nine,
-        data.beat_ten,
-        data.beat_eleven,
-        data.beat_twelve,
-      ];
+      return PAGE_KEYS.map((key) => data[key]);
     } catch (err) {
       lastError = err as Error;
       console.warn(
@@ -187,95 +198,60 @@ Write 12 story beats — short, vivid prose passages of 3-5 sentences each. Toge
   throw lastError!;
 }
 
-// ─── Phase 2: Generate image for a single beat ───────────────────────────────
+// ─── Character extraction ────────────────────────────────────────────────────
 
-// How many already-generated pages to attach as style references. Every
-// attached image costs tokens and latency, and by the last page the book has
-// eleven of them, so we send a representative few rather than all of them.
-const MAX_STYLE_REFERENCES = 4;
+const extractedCharactersSchema = z.object({
+  characters: z.array(
+    z.object({
+      name: z
+        .string()
+        .describe(
+          "The person's (or pet's) first name or clear label as used in the story.",
+        ),
+      description: z
+        .string()
+        .describe(
+          "Concise physical appearance (age, hair, build, notable features from the transcript or photos), personality, and relationship to other people in the story.",
+        ),
+    }),
+  ),
+});
 
-function toInlineImage(buf: Buffer) {
-  return {
+export async function extractCharacters({
+  conversation,
+  photoBuffers,
+}: {
+  conversation: ConversationMessage[];
+  photoBuffers: Buffer[];
+}): Promise<Array<{ name: string; description: string }>> {
+  const transcript = conversation
+    .map((m) => `${m.role === "user" ? "Person" : "Interviewer"}: ${m.text}`)
+    .join("\n\n");
+
+  const photoParts = photoBuffers.map((buf) => ({
     inlineData: {
       mimeType: "image/jpeg" as const,
       data: buf.toString("base64"),
     },
-  };
-}
-
-// Keeps the first page — it establishes the look of the book — plus the most
-// recent pages, which is what a new page most needs to match. Safe to apply to
-// an already-selected list. Exported so callers that must fetch the images over
-// the network can fetch only the ones that will actually be used.
-export function selectStyleReferences<T>(items: T[]): T[] {
-  if (items.length <= MAX_STYLE_REFERENCES) return items;
-  return [items[0], ...items.slice(-(MAX_STYLE_REFERENCES - 1))];
-}
-
-export async function generateBeatImage({
-  beatText,
-  beatIndex,
-  referenceBuffers,
-  previousImageBuffers,
-  characters,
-  characterPortraits,
-  correction,
-}: {
-  beatText: string;
-  beatIndex: number;
-  referenceBuffers: Buffer[]; // user's uploaded photos
-  previousImageBuffers: Buffer[]; // already-generated beat images for consistency
-  characters?: Array<{ name: string; description: string }>;
-  characterPortraits?: Array<{ name: string; buffer: Buffer }>; // generated cast portraits
-  correction?: string; // user's correction for a specific image
-}): Promise<Buffer | null> {
-  const refParts = referenceBuffers.slice(0, 3).map(toInlineImage);
-
-  const styleBuffers = selectStyleReferences(previousImageBuffers);
-  const prevParts = styleBuffers.map(toInlineImage);
-
-  // Each portrait is labelled with its own text part immediately before the
-  // image, so the model can tell which face belongs to which name.
-  const portraits = characterPortraits ?? [];
-  const portraitParts = portraits.flatMap((p) => [
-    {
-      text: `Character reference portrait — this is ${p.name}. Match this face, hair, and build wherever ${p.name} appears.`,
-    },
-    toInlineImage(p.buffer),
-  ]);
-
-  const hasPrevious = styleBuffers.length > 0;
-  const hasReference = referenceBuffers.length > 0;
-  const hasCharacters = characters && characters.length > 0;
-  const hasPortraits = portraits.length > 0;
-
-  const castSection = hasCharacters
-    ? `\n\nCast of characters — illustrate them exactly as described and keep couples/relationships accurate:\n${characters!.map((c) => `- ${c.name}: ${c.description}`).join("\n")}`
-    : "";
-
-  const portraitSection = hasPortraits
-    ? `\n\nLabelled reference portraits are attached for ${portraits.map((p) => p.name).join(", ")}. These portraits define what each person looks like — keep their faces consistent with them.`
-    : "";
-
-  const correctionSection = correction
-    ? `\n\nIMPORTANT CORRECTION from the user: ${correction}\nMake sure this correction is reflected in the image.`
-    : "";
+  }));
 
   const prompt = [
     {
-      text: `You are illustrating page ${beatIndex + 1} of a personal storybook — the kind made to capture a real memory, trip, or moment in someone's life, and often given as a gift. Create a warm, expressive illustration in a classic illustrated storybook style — painterly, soft edges, rich colors, evocative of the mood and setting. Think editorial illustration meets fine art picture book. No text or lettering in the image. The image will be printed as a full-bleed 8x8 inch square page.
+      text: `You are preparing the cast list for an illustrated personal storybook based on an interview.
+only state physical details clearly supported by the transcript or photos — do not invent facial hair, glasses, or features you aren't sure about), vibe/personality, and relationships to other characters. Never mention photo filenames like "image_0.png"
+Interview transcript:
 
-The story beat for this page:
-"${beatText}"
-${castSection}${portraitSection}${correctionSection}
+${transcript}
 
-${hasReference ? "Reference photos are provided showing the real people, places, and objects in this story — use them to inform the characters and settings, but render everything in the illustrated style, not photorealistic." : ""}
+${photoBuffers.length > 0 ? `I'm also providing ${photoBuffers.length} uploaded photos from the story so you can note accurate physical details (hair color/style, glasses, facial hair, approximate age, build, etc.).` : ""}
 
-${hasPrevious ? `Illustrations from ${styleBuffers.length} other page(s) of this same book are also attached. You MUST maintain strict visual consistency: same character appearances, same art style, same color palette, same line quality across all pages.` : "This is the first illustration — establish the art style, color palette, and character designs that will be used consistently throughout the book."}`,
+Identify every distinct person (and any recurring pet) involved in the story who should have a consistent character portrait. Include the storyteller if they appear in the story (use their real name if mentioned, otherwise "Me"). Deduplicate people mentioned under multiple nicknames.
+
+For each character, return:
+- name: their name as used in the story
+- description: 1-3 sentences covering their visual appearance (informed by both the transcript and photos when possible), vibe/personality, and relationships to other characters.`,
     },
-    ...refParts,
-    ...portraitParts,
-    ...prevParts,
+    ...photoParts,
   ];
 
   const MAX_ATTEMPTS = 3;
@@ -286,24 +262,18 @@ ${hasPrevious ? `Illustrations from ${styleBuffers.length} other page(s) of this
       const response = await getAi().models.generateContent({
         model: MODEL,
         contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseJsonSchema: zodToJsonSchema(extractedCharactersSchema),
+        },
       });
 
-      const parts = response.candidates?.[0]?.content?.parts;
-      if (!parts?.length) {
-        throw new Error(`No parts in response for beat ${beatIndex}`);
-      }
-
-      for (const part of parts) {
-        if ((part as any).inlineData) {
-          return Buffer.from((part as any).inlineData.data, "base64");
-        }
-      }
-
-      throw new Error(`No image data in response for beat ${beatIndex}`);
+      const data = extractedCharactersSchema.parse(JSON.parse(response.text!));
+      return data.characters.filter((c) => c.name.trim().length > 0);
     } catch (err) {
       lastError = err as Error;
       console.warn(
-        `[generateBeatImage] Attempt ${attempt}/${MAX_ATTEMPTS} for beat ${beatIndex} failed:`,
+        `[extractCharacters] Attempt ${attempt}/${MAX_ATTEMPTS} failed:`,
         lastError.message,
       );
       if (attempt < MAX_ATTEMPTS) {
@@ -312,10 +282,427 @@ ${hasPrevious ? `Illustrations from ${styleBuffers.length} other page(s) of this
     }
   }
 
-  console.warn(
-    `[generateBeatImage] All attempts failed for beat ${beatIndex}, skipping.`,
+  throw lastError!;
+}
+
+// ─── Decisions API: select relevant references ───────────────────────────────
+
+const CHARACTER_BEAT_THRESHOLD = 0.6;
+const PHOTO_BEAT_THRESHOLD = 0.7;
+const MAX_PHOTOS_PER_BEAT = 2;
+const CHARACTER_PHOTO_THRESHOLD = 0.6;
+const MAX_PHOTOS_PER_CHARACTER = 2;
+const MAX_DECISION_QUESTIONS = 1000;
+
+export interface BeatReferenceSelection {
+  characterIndices: number[];
+  photoIndices: number[];
+}
+
+export async function selectCharacterPhotos({
+  name,
+  description,
+  photoBuffers,
+}: {
+  name: string;
+  description: string;
+  photoBuffers: Buffer[];
+}): Promise<number[]> {
+  if (photoBuffers.length === 0) return [];
+
+  const input = [
+    {
+      type: "text" as const,
+      text: `Character to paint a portrait for:\nName: ${name}\nDescription: ${description}\n\nUploaded photos:\n`,
+    },
+    ...photoBuffers.flatMap((buf, idx) => [
+      { type: "text" as const, text: `Photo ${idx}:\n` },
+      {
+        type: "image" as const,
+        data: buf.toString("base64"),
+        mime_type: "image/jpeg" as const,
+        resolution: "low" as const,
+      },
+      { type: "text" as const, text: "\n" },
+    ]),
+  ];
+
+  const questions: Record<
+    string,
+    {
+      type: "noul";
+      instructions: string;
+      criteria: { true_description: string; false_description: string };
+    }
+  > = {};
+
+  for (let p = 0; p < photoBuffers.length; p++) {
+    questions[`p${p}`] = {
+      type: "noul",
+      instructions: `Does Photo ${p} clearly show ${name} (${description}) so it would be a helpful visual reference for painting ${name}'s portrait?`,
+      criteria: {
+        true_description: `${name} is clearly visible in Photo ${p} with recognizable face or features.`,
+        false_description: `${name} is not in Photo ${p}, or is too small, distant, or obscured to use as a portrait reference.`,
+      },
+    };
+  }
+
+  try {
+    const res = await getDecisionAi().decisions.create({
+      model: DECISION_MODEL,
+      input,
+      questions,
+    });
+
+    const scored: Array<{ index: number; prob: number }> = [];
+    for (let p = 0; p < photoBuffers.length; p++) {
+      const ans = res.answers?.[`p${p}`];
+      const prob = ans?.type === "noul" ? (ans.noul ?? 0) : 0;
+      if (prob >= CHARACTER_PHOTO_THRESHOLD) {
+        scored.push({ index: p, prob });
+      }
+    }
+
+    const selected = scored
+      .sort((a, b) => b.prob - a.prob)
+      .slice(0, MAX_PHOTOS_PER_CHARACTER)
+      .map((s) => s.index);
+
+    console.log(
+      `[selectCharacterPhotos] ${name}: selected photos [${selected.join(", ")}] out of ${photoBuffers.length}`,
+    );
+    return selected;
+  } catch (err) {
+    console.warn(
+      `[selectCharacterPhotos] Decision call failed for ${name}, proceeding without photo refs:`,
+      (err as Error).message,
+    );
+    return [];
+  }
+}
+
+export async function selectBeatReferences({
+  beats,
+  characters,
+  photoBuffers,
+}: {
+  beats: string[];
+  characters: Array<{ name: string; description: string }>;
+  photoBuffers: Buffer[];
+}): Promise<BeatReferenceSelection[]> {
+  if (beats.length === 0) return [];
+  if (characters.length === 0 && photoBuffers.length === 0) {
+    return beats.map(() => ({ characterIndices: [], photoIndices: [] }));
+  }
+
+  const questionsPerBeat = characters.length + photoBuffers.length;
+  const beatsPerBatch = Math.max(
+    1,
+    Math.floor(MAX_DECISION_QUESTIONS / Math.max(1, questionsPerBeat)),
   );
+
+  const photoInputBlocks = photoBuffers.flatMap((buf, idx) => [
+    { type: "text" as const, text: `Photo ${idx}:\n` },
+    {
+      type: "image" as const,
+      data: buf.toString("base64"),
+      mime_type: "image/jpeg" as const,
+      resolution: "low" as const,
+    },
+    { type: "text" as const, text: "\n" },
+  ]);
+
+  const castText = characters.length
+    ? `Characters in this story:\n${characters.map((c, idx) => `- Character ${idx} (${c.name}): ${c.description}`).join("\n")}\n\n`
+    : "";
+
+  const results: BeatReferenceSelection[] = new Array(beats.length);
+
+  for (let start = 0; start < beats.length; start += beatsPerBatch) {
+    const end = Math.min(beats.length, start + beatsPerBatch);
+
+    const beatsText = beats
+      .slice(start, end)
+      .map((brief, offset) => `Beat ${start + offset + 1}:\n${brief}`)
+      .join("\n\n");
+
+    const input = [
+      ...photoInputBlocks,
+      {
+        type: "text" as const,
+        text: `${castText}Story beats to illustrate:\n\n${beatsText}`,
+      },
+    ];
+
+    const questions: Record<
+      string,
+      {
+        type: "noul";
+        instructions: string;
+        criteria: { true_description: string; false_description: string };
+      }
+    > = {};
+
+    for (let i = start; i < end; i++) {
+      for (let c = 0; c < characters.length; c++) {
+        questions[`b${i}_c${c}`] = {
+          type: "noul",
+          instructions: `Does ${characters[c].name} appear in Beat ${i + 1}'s illustration scene?`,
+          criteria: {
+            true_description: `${characters[c].name} is present or visible in the scene described for Beat ${i + 1}.`,
+            false_description: `${characters[c].name} is not in frame or not part of the visual scene for Beat ${i + 1}.`,
+          },
+        };
+      }
+      for (let p = 0; p < photoBuffers.length; p++) {
+        questions[`b${i}_p${p}`] = {
+          type: "noul",
+          instructions: `Should Photo ${p} be included as a visual reference image when illustrating Beat ${i + 1}?`,
+          criteria: {
+            true_description: `Photo ${p} directly shows the specific place, landmark, object, activity, outfit, or visual moment described in Beat ${i + 1} and will meaningfully help the illustrator depict that scene.`,
+            false_description: `Photo ${p} is unrelated to Beat ${i + 1}, or only shows people whose likeness is already covered by character portraits without adding setting or scene details for Beat ${i + 1}.`,
+          },
+        };
+      }
+    }
+
+    try {
+      const res = await getDecisionAi().decisions.create({
+        model: DECISION_MODEL,
+        input,
+        questions,
+      });
+
+      for (let i = start; i < end; i++) {
+        const characterIndices: number[] = [];
+        for (let c = 0; c < characters.length; c++) {
+          const ans = res.answers?.[`b${i}_c${c}`];
+          const prob = ans?.type === "noul" ? (ans.noul ?? 0) : 0;
+          if (prob >= CHARACTER_BEAT_THRESHOLD) {
+            characterIndices.push(c);
+          }
+        }
+
+        const scoredPhotos: Array<{ index: number; prob: number }> = [];
+        for (let p = 0; p < photoBuffers.length; p++) {
+          const ans = res.answers?.[`b${i}_p${p}`];
+          const prob = ans?.type === "noul" ? (ans.noul ?? 0) : 0;
+          if (prob >= PHOTO_BEAT_THRESHOLD) {
+            scoredPhotos.push({ index: p, prob });
+          }
+        }
+
+        const photoIndices = scoredPhotos
+          .sort((a, b) => b.prob - a.prob)
+          .slice(0, MAX_PHOTOS_PER_BEAT)
+          .map((s) => s.index);
+
+        results[i] = { characterIndices, photoIndices };
+
+        console.log(
+          `[selectBeatReferences] Beat ${i + 1}: chars=[${characterIndices.map((c) => characters[c].name).join(", ")}], photos=[${photoIndices.join(", ")}]`,
+        );
+      }
+    } catch (err) {
+      console.warn(
+        `[selectBeatReferences] Decision call failed for beats ${start + 1}-${end}, falling back to name matching:`,
+        (err as Error).message,
+      );
+      for (let i = start; i < end; i++) {
+        const lower = beats[i].toLowerCase();
+        const characterIndices = characters
+          .map((c, idx) => ({ idx, name: c.name.trim().toLowerCase() }))
+          .filter((c) => c.name.length > 0 && lower.includes(c.name))
+          .map((c) => c.idx);
+        results[i] = { characterIndices, photoIndices: [] };
+      }
+    }
+  }
+
+  return results;
+}
+
+// ─── Phase 2: Generate beat images ───────────────────────────────────────────
+
+const REFERENCE_RESOLUTION = {
+  level: PartMediaResolutionLevel.MEDIA_RESOLUTION_HIGH,
+};
+
+// ~234 DPI at the 8.75" bleed size.
+const IMAGE_CONFIG = { aspectRatio: "1:1", imageSize: "2K" };
+const PORTRAIT_IMAGE_CONFIG = { aspectRatio: "1:1", imageSize: "1K" };
+
+function toInlineImage(
+  buf: Buffer,
+  mediaResolution?: Part["mediaResolution"],
+): Part {
+  return {
+    inlineData: {
+      mimeType: "image/jpeg",
+      data: buf.toString("base64"),
+    },
+    mediaResolution,
+  };
+}
+
+export interface BeatIllustrationInput {
+  brief: string;
+  beatIndex: number;
+  referenceBuffers: Buffer[];
+  characters?: Array<{ name: string; description: string }>;
+  characterPortraits?: Array<{ name: string; buffer: Buffer }>;
+  correction?: string;
+  styleId?: string;
+  log?: PromptLog | null;
+}
+
+const PAGE_RULES = `Rules for this image:
+- Exactly one scene in a single continuous frame — no panels, split frames, insets, borders, or collage.
+- No text of any kind: no signs, storefront names, logos, labels, captions, or lettering. Render any signage as blank or illegible shapes.
+- Facial likeness is the top priority: every character with an attached portrait MUST look unmistakably like that exact person — preserve their exact face shape, eyes, eyebrows, nose, mouth, hair color/length/style, facial hair (or lack of it), skin tone, and build. Never substitute a generic illustrated face.
+- Match the painting medium, brushwork, paper texture, and color palette of the style reference image.`;
+
+function buildBeatParts({
+  brief,
+  beatIndex,
+  referenceBuffers: refs,
+  characters,
+  characterPortraits,
+  correction,
+  styleId,
+}: BeatIllustrationInput): Part[] {
+  const style = getStylePreset(styleId);
+  const styleRefBuffer = getStyleReferenceBuffer(styleId);
+  const cast = characters ?? [];
+  const portraits = characterPortraits ?? [];
+
+  // Only include text descriptions for characters without a portrait so prose
+  // details (e.g. a guessed beard or outfit) never contradict the portrait.
+  const portraitNames = new Set(portraits.map((p) => p.name.toLowerCase()));
+  const unportraitedCast = cast.filter(
+    (c) => !portraitNames.has(c.name.toLowerCase()),
+  );
+
+  const castSection = unportraitedCast.length
+    ? `\n\nAdditional characters in this scene (no portrait attached):\n${unportraitedCast.map((c) => `- ${c.name}: ${c.description}`).join("\n")}`
+    : "";
+
+  const correctionSection = correction
+    ? `\n\nIMPORTANT CORRECTION from the user: ${correction}\nMake sure this correction is reflected in the image.`
+    : "";
+
+  const parts: Part[] = [
+    {
+      text: `You are illustrating a single page of a personal printed storybook.
+
+Art style for this book (${style.name}):
+${style.prompt}
+
+Each image is a square, printed as a full-bleed 8.5x8.5 inch page.${castSection}`,
+    },
+  ];
+
+  for (const p of portraits) {
+    parts.push(
+      {
+        text: `CHARACTER IDENTITY REFERENCE — this is ${p.name}. This portrait is the authoritative visual truth for ${p.name}. Reproduce this exact face (face shape, eyes, nose, mouth, hair, facial hair or clean-shaven look, skin tone, and build) wherever ${p.name} appears in the scene.`,
+      },
+      toInlineImage(p.buffer, REFERENCE_RESOLUTION),
+    );
+  }
+
+  parts.push(
+    {
+      text: "ART STYLE REFERENCE ONLY — match this painting medium, brushwork, paper texture, and warm muted palette. Do NOT copy its subject, landscape, or composition.",
+    },
+    toInlineImage(styleRefBuffer),
+  );
+
+  if (refs.length > 0) {
+    parts.push({
+      text: "SCENE REFERENCE PHOTO(S) — use these for accurate setting, landmark, object, or outfit details, rendered in the illustrated style (not photorealistic). Keep faces faithful to the character portraits above.",
+    });
+    for (const buf of refs) {
+      parts.push(toInlineImage(buf, REFERENCE_RESOLUTION));
+    }
+  }
+
+  parts.push({
+    text: `Page ${beatIndex + 1}. Illustrate this scene:\n"${brief}"${correctionSection}\n\n${PAGE_RULES}`,
+  });
+
+  return parts;
+}
+
+async function requestImage(
+  contents: Content[],
+  label: string,
+  log: PromptLog | null,
+  imageConfig = IMAGE_CONFIG,
+): Promise<{ buffer: Buffer; content: Content } | null> {
+  const MAX_ATTEMPTS = 3;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const response = await getAi().models.generateContent({
+        model: MODEL,
+        contents,
+        config: { imageConfig },
+      });
+      log?.write(
+        `${label.replace(/\s+/g, "-")}-attempt-${attempt}`,
+        contents,
+        response,
+      );
+
+      const content = response.candidates?.[0]?.content;
+      const image = content?.parts?.find(
+        (p) => p.inlineData?.data && !p.thought,
+      );
+      if (!content || !image)
+        throw new Error(`No image data in response for ${label}`);
+
+      const usage = response.usageMetadata;
+      console.log(
+        `[generateImage] ${label}: ${usage?.promptTokenCount ?? "?"} prompt tokens, ${usage?.cachedContentTokenCount ?? 0} cached`,
+      );
+
+      return {
+        buffer: Buffer.from(image.inlineData!.data!, "base64"),
+        content,
+      };
+    } catch (err) {
+      console.warn(
+        `[generateImage] Attempt ${attempt}/${MAX_ATTEMPTS} for ${label} failed:`,
+        (err as Error).message,
+      );
+      if (attempt < MAX_ATTEMPTS) {
+        await new Promise((r) => setTimeout(r, 2000 * attempt));
+      }
+    }
+  }
+
+  console.warn(`[generateImage] All attempts failed for ${label}, skipping.`);
   return null;
+}
+
+// Stateless single-page generation using the book's style reference plus only
+// the relevant character portraits and reference photos for this beat.
+export async function generateBeatImage(
+  input: BeatIllustrationInput,
+): Promise<Buffer | null> {
+  const log =
+    input.log !== undefined
+      ? input.log
+      : createPromptLog(`regenerate-beat-${input.beatIndex}`);
+
+  const result = await requestImage(
+    [{ role: "user", parts: buildBeatParts(input) }],
+    `beat ${input.beatIndex}`,
+    log,
+    IMAGE_CONFIG,
+  );
+  return result?.buffer ?? null;
 }
 
 // ─── Generate a storybook-style character portrait ───────────────────────────
@@ -323,50 +710,50 @@ ${hasPrevious ? `Illustrations from ${styleBuffers.length} other page(s) of this
 export async function generateCharacterPortrait(
   name: string,
   description: string,
+  referencePhotos: Buffer[] = [],
+  styleId?: string,
 ): Promise<Buffer | null> {
-  const prompt = [
+  const style = getStylePreset(styleId);
+  const styleRefBuffer = getStyleReferenceBuffer(styleId);
+
+  const parts: Part[] = [
     {
-      text: `Create a storybook-style character portrait illustration.
+      text: `Create a storybook character portrait illustration in the exact art style of the book.
 
-Character: ${name}
-Description: ${description}
-
-The portrait should be a warm, expressive illustration in a classic picture book style — painterly, soft edges, rich colors. Show the character from the shoulders up or waist up. The style should feel like a hand-painted children's book illustration — inviting and full of personality. No text, no labels, no background elements that distract. Simple, warm background color. The image is square (1:1).`,
+Art style (${style.name}):
+${style.prompt}`,
     },
   ];
 
-  const MAX_ATTEMPTS = 3;
-  let lastError: Error | null = null;
-
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    try {
-      const response = await getAi().models.generateContent({
-        model: MODEL,
-        contents: prompt,
-      });
-
-      const parts = response.candidates?.[0]?.content?.parts;
-      if (!parts?.length) throw new Error("No parts in response");
-
-      for (const part of parts) {
-        if ((part as any).inlineData) {
-          return Buffer.from((part as any).inlineData.data, "base64");
-        }
-      }
-
-      throw new Error("No image data in response");
-    } catch (err) {
-      lastError = err as Error;
-      console.warn(
-        `[generateCharacterPortrait] Attempt ${attempt}/${MAX_ATTEMPTS} failed:`,
-        lastError.message,
-      );
-      if (attempt < MAX_ATTEMPTS) {
-        await new Promise((r) => setTimeout(r, 2000 * attempt));
-      }
+  if (referencePhotos.length > 0) {
+    parts.push({
+      text: `REFERENCE PHOTO(S) OF ${name} — Facial likeness is the top priority. Carefully preserve this exact person's face shape, eyes, eyebrows, nose, mouth, smile, hair color/style, facial hair (or clean-shaven look), age, and skin tone. If the photo contradicts the written description, trust the photo. Render them in the painted illustration style (not photorealistic), without genericizing or beautifying their face.`,
+    });
+    for (const buf of referencePhotos) {
+      parts.push(toInlineImage(buf, REFERENCE_RESOLUTION));
     }
   }
 
-  console.warn("[generateCharacterPortrait] All attempts failed.");
-  return null;
+  parts.push(
+    {
+      text: "ART STYLE REFERENCE ONLY — match this painting medium, brushwork, paper texture, and warm muted palette. Do NOT copy its landscape or background.",
+    },
+    toInlineImage(styleRefBuffer),
+    {
+      text: `Character: ${name}
+Description: ${description}
+
+Show ${name} from the shoulders up or chest up, facing mostly toward the viewer with a natural, warm expression. Use a simple, soft, uncluttered warm paper wash background. No text, no labels, no borders, no other people. Square 1:1.`,
+    },
+  );
+
+  const safeSlug =
+    name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "character";
+  const result = await requestImage(
+    [{ role: "user", parts }],
+    `portrait-${safeSlug}`,
+    createPromptLog(`portrait-${safeSlug}`),
+    PORTRAIT_IMAGE_CONFIG,
+  );
+  return result?.buffer ?? null;
 }

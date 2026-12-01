@@ -38,6 +38,7 @@ export interface Photo {
 
 export interface StoryBeat {
   text: string;
+  illustration?: string; // art-direction brief for the image model; absent on older books
   image_path: string | null; // storage path in "storybooks" bucket
 }
 

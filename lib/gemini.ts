@@ -757,3 +757,267 @@ Show ${name} from the shoulders up or chest up, facing mostly toward the viewer 
   );
   return result?.buffer ?? null;
 }
+
+// ─── Title suggestions & cover briefs ────────────────────────────────────────
+
+const titleAndCoverSchema = z.object({
+  title: z
+    .string()
+    .describe(
+      "The best evocative, personal storybook title (2-6 words, e.g. 'Rainy Days in Boston' or 'The Summer We Drove North').",
+    ),
+  suggestions: z
+    .array(z.string())
+    .describe("4 distinct alternative storybook title ideas (2-6 words each)."),
+  backBlurb: z
+    .string()
+    .describe(
+      "A warm, inviting 2-3 sentence back-cover blurb capturing the heart of the story without spoiling the ending.",
+    ),
+  coverBrief: z
+    .string()
+    .describe(
+      "Illustration brief for the front cover: one iconic, heartwarming scene capturing the whole story, naming the main cast using their exact cast names, with open sky or calm negative space in the upper third for the printed title. 2-4 sentences. No text or signs.",
+    ),
+  backCoverBrief: z
+    .string()
+    .describe(
+      "Illustration brief for the back cover: a quieter, atmospheric companion scenic motif or detail from the story (no close-up faces), with calm open space in the center for the printed blurb. 2-3 sentences. No text or signs.",
+    ),
+});
+
+export type TitleAndCoverSuggestions = z.infer<typeof titleAndCoverSchema>;
+
+export async function suggestTitleAndCoverBriefs({
+  conversation,
+  beats = [],
+  characters = [],
+}: {
+  conversation: ConversationMessage[];
+  beats?: Array<{ text: string; illustration?: string }>;
+  characters?: Array<{ name: string; description: string }>;
+}): Promise<TitleAndCoverSuggestions> {
+  const transcript = conversation
+    .map((m) => `${m.role === "user" ? "Person" : "Interviewer"}: ${m.text}`)
+    .join("\n\n");
+
+  const beatsBlock = beats.length
+    ? `\n\nStory pages:\n${beats.map((b, i) => `Page ${i + 1}: ${b.text}`).join("\n")}`
+    : "";
+
+  const castBlock = characters.length
+    ? `\n\nCast of characters (use these EXACT names in the cover brief):\n${characters.map((c) => `- ${c.name}: ${c.description}`).join("\n")}`
+    : "";
+
+  const prompt = [
+    {
+      text: `You are a book designer and editor creating the title, back-cover blurb, and front/back cover art direction for a personal illustrated hardcover storybook.
+
+Interview transcript:
+${transcript}${beatsBlock}${castBlock}
+
+Provide:
+- title: one standout, memorable book title (2-6 words, warm and literary, not generic).
+- suggestions: 4 distinct alternative title options (2-6 words each) with varied tones (warm, playful, poetic, place-based).
+- backBlurb: a short 2-3 sentence back-cover description written in warm storybook prose.
+- coverBrief: an iconic front-cover illustration scene in the lower two-thirds of the frame, leaving calm open sky or soft background in the upper third for the printed title. Use exact cast names. Never describe it as a photograph and never ask for text, letters, or signs.
+- backCoverBrief: a quieter, atmospheric companion scene (setting, landscape, or symbolic objects from the story — no close-up faces) with soft breathing room in the middle for the blurb. Never ask for text or signs.`,
+    },
+  ];
+
+  const MAX_ATTEMPTS = 3;
+  let lastError: Error | null = null;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const response = await getAi().models.generateContent({
+        model: MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseJsonSchema: zodToJsonSchema(titleAndCoverSchema),
+        },
+      });
+
+      const data = titleAndCoverSchema.parse(JSON.parse(response.text!));
+      return {
+        ...data,
+        suggestions: Array.from(
+          new Set(
+            [data.title, ...data.suggestions]
+              .map((t) => t.trim())
+              .filter(Boolean),
+          ),
+        ).slice(0, 5),
+      };
+    } catch (err) {
+      lastError = err as Error;
+      console.warn(
+        `[suggestTitleAndCoverBriefs] Attempt ${attempt}/${MAX_ATTEMPTS} failed:`,
+        lastError.message,
+      );
+      if (attempt < MAX_ATTEMPTS) {
+        await new Promise((r) => setTimeout(r, 2000 * attempt));
+      }
+    }
+  }
+
+  throw lastError!;
+}
+
+// ─── Generate front & back cover artwork ─────────────────────────────────────
+
+export async function generateCoverImage({
+  brief,
+  characters = [],
+  characterPortraits = [],
+  referenceBuffers = [],
+  correction,
+  styleId,
+  log,
+}: {
+  brief: string;
+  characters?: Array<{ name: string; description: string }>;
+  characterPortraits?: Array<{ name: string; buffer: Buffer }>;
+  referenceBuffers?: Buffer[];
+  correction?: string;
+  styleId?: string;
+  log?: PromptLog | null;
+}): Promise<Buffer | null> {
+  const style = getStylePreset(styleId);
+  const styleRefBuffer = getStyleReferenceBuffer(styleId);
+
+  const portraitNames = new Set(
+    characterPortraits.map((p) => p.name.toLowerCase()),
+  );
+  const unportraitedCast = characters.filter(
+    (c) => !portraitNames.has(c.name.toLowerCase()),
+  );
+  const castSection = unportraitedCast.length
+    ? `\n\nAdditional characters in this cover scene (no portrait attached):\n${unportraitedCast.map((c) => `- ${c.name}: ${c.description}`).join("\n")}`
+    : "";
+
+  const correctionSection = correction
+    ? `\n\nIMPORTANT DIRECTION from the user: ${correction}\nMake sure this is reflected in the cover illustration.`
+    : "";
+
+  const parts: Part[] = [
+    {
+      text: `You are illustrating the FRONT COVER of a personal hardcover storybook.
+
+Art style for this book (${style.name}):
+${style.prompt}
+
+This is a full-bleed square hardcover front wrap (8.5x8.5 inch trim plus generous wrap margins around all edges). Keep faces and focal elements well inside the central area, and leave calm, uncluttered breathing room in the upper third where the title will be typeset cleanly in print.${castSection}`,
+    },
+  ];
+
+  for (const p of characterPortraits) {
+    parts.push(
+      {
+        text: `CHARACTER IDENTITY REFERENCE — this is ${p.name}. Reproduce this exact face (face shape, eyes, nose, mouth, hair, facial hair or clean-shaven look, skin tone, and build) wherever ${p.name} appears on the cover.`,
+      },
+      toInlineImage(p.buffer, REFERENCE_RESOLUTION),
+    );
+  }
+
+  parts.push(
+    {
+      text: "ART STYLE REFERENCE ONLY — match this painting medium, brushwork, paper texture, and warm muted palette. Do NOT copy its subject or composition.",
+    },
+    toInlineImage(styleRefBuffer),
+  );
+
+  if (referenceBuffers.length > 0) {
+    parts.push({
+      text: "SCENE REFERENCE PHOTO(S) — use these for accurate setting or landmark details, rendered in the illustrated style (not photorealistic).",
+    });
+    for (const buf of referenceBuffers) {
+      parts.push(toInlineImage(buf, REFERENCE_RESOLUTION));
+    }
+  }
+
+  parts.push({
+    text: `Front cover scene:\n"${brief}"${correctionSection}
+
+Rules for this front cover:
+- NO text, NO title, NO letters, NO words, NO logos, NO borders, NO frames anywhere in the image. (The title is typeset separately in print.)
+- Leave soft, uncluttered sky or calm background in the upper third for the printed title.
+- Keep important subjects away from the outer edges because 0.75 inches on each side wraps around the hardcover boards.
+- Facial likeness is the top priority for every character with an attached portrait.
+- Match the painting medium, brushwork, paper texture, and palette of the style reference image.`,
+  });
+
+  const resolvedLog = log !== undefined ? log : createPromptLog("cover-front");
+  const result = await requestImage(
+    [{ role: "user", parts }],
+    "cover-front",
+    resolvedLog,
+    IMAGE_CONFIG,
+  );
+  return result?.buffer ?? null;
+}
+
+export async function generateBackCoverImage({
+  brief,
+  frontCoverBuffer,
+  correction,
+  styleId,
+  log,
+}: {
+  brief: string;
+  frontCoverBuffer?: Buffer | null;
+  correction?: string;
+  styleId?: string;
+  log?: PromptLog | null;
+}): Promise<Buffer | null> {
+  const style = getStylePreset(styleId);
+  const styleRefBuffer = getStyleReferenceBuffer(styleId);
+
+  const correctionSection = correction
+    ? `\n\nIMPORTANT DIRECTION from the user: ${correction}\nMake sure this is reflected in the back cover illustration.`
+    : "";
+
+  const parts: Part[] = [
+    {
+      text: `You are illustrating the BACK COVER of a personal hardcover storybook.
+
+Art style for this book (${style.name}):
+${style.prompt}
+
+This is a full-bleed square hardcover back wrap that sits opposite the front cover. It should feel like a quieter, poetic companion piece in the exact same color palette and painting medium, with calm open space in the center so a short printed blurb will sit cleanly over it.`,
+    },
+    {
+      text: "ART STYLE REFERENCE ONLY — match this painting medium, brushwork, paper texture, and palette.",
+    },
+    toInlineImage(styleRefBuffer),
+  ];
+
+  if (frontCoverBuffer) {
+    parts.push(
+      {
+        text: "FRONT COVER OF THIS SAME BOOK — match its exact color palette, lighting mood, and painting medium so the front and back covers feel like one unified book, without repeating the exact same composition.",
+      },
+      toInlineImage(frontCoverBuffer),
+    );
+  }
+
+  parts.push({
+    text: `Back cover scene:\n"${brief}"${correctionSection}
+
+Rules for this back cover:
+- NO text, NO letters, NO words, NO barcode, NO borders, NO frames anywhere in the image.
+- Keep the middle area soft, atmospheric, and uncluttered so printed blurb text reads cleanly.
+- Keep details away from the outer edges because 0.75 inches on each side wraps around the hardcover boards.
+- Quiet, atmospheric, scenic or object-focused — no close-up faces.`,
+  });
+
+  const resolvedLog = log !== undefined ? log : createPromptLog("cover-back");
+  const result = await requestImage(
+    [{ role: "user", parts }],
+    "cover-back",
+    resolvedLog,
+    IMAGE_CONFIG,
+  );
+  return result?.buffer ?? null;
+}

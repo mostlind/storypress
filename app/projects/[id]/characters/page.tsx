@@ -41,12 +41,32 @@ export default function CharactersPage() {
   const projectId = params.id as string;
 
   const [characters, setCharacters] = useState<Character[]>([]);
+  const [title, setTitle] = useState("");
+  const [titleSuggestions, setTitleSuggestions] = useState<string[]>([]);
+  const [loadingTitles, setLoadingTitles] = useState(false);
   const [loading, setLoading] = useState(true);
   const [extracting, setExtracting] = useState(false);
   const [generatingKeys, setGeneratingKeys] = useState<Set<string>>(new Set());
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const initializedRef = useRef(false);
+
+  async function fetchTitleSuggestions(autoFillIfEmpty = false) {
+    setLoadingTitles(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/suggest-title`, {
+        method: "POST",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setTitleSuggestions(data.suggestions ?? []);
+      if (autoFillIfEmpty && data.title) {
+        setTitle((prev) => prev || data.title);
+      }
+    } finally {
+      setLoadingTitles(false);
+    }
+  }
 
   async function requestPortraitFor(char: Character) {
     if (!char.id || !char.name.trim()) return;
@@ -142,7 +162,8 @@ export default function CharactersPage() {
         setCharacters(list);
         setLoading(false);
 
-        // Proactively paint portraits for any characters that don't have one yet.
+        // Proactively suggest a book title and paint portraits in parallel.
+        void fetchTitleSuggestions(true);
         void generateMissingPortraits(list);
       } catch {
         setLoading(false);
@@ -231,6 +252,14 @@ export default function CharactersPage() {
     setGenerating(true);
     setError(null);
     try {
+      if (title.trim()) {
+        await fetch(`/api/projects/${projectId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: title.trim() }),
+        });
+      }
+
       // Save any edits or newly added characters
       for (let i = 0; i < characters.length; i++) {
         if (characters[i].name.trim()) {
@@ -375,6 +404,51 @@ export default function CharactersPage() {
       >
         + Add person
       </button>
+
+      {/* Book title */}
+      <div className="mb-8 rounded-2xl border border-gray-200 p-4 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-medium uppercase tracking-wider text-gray-500">
+            Book title
+          </label>
+          <button
+            type="button"
+            onClick={() => fetchTitleSuggestions(false)}
+            disabled={loadingTitles}
+            className="text-xs text-brand-600 hover:text-brand-700 font-medium disabled:opacity-40"
+          >
+            {loadingTitles ? "Thinking of titles..." : "More ideas"}
+          </button>
+        </div>
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={
+            loadingTitles
+              ? "Generating a title suggestion..."
+              : "Enter a title for your storybook"
+          }
+          className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-brand-500"
+        />
+        {titleSuggestions.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {titleSuggestions.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setTitle(s)}
+                className={`text-xs px-3 py-1 rounded-full border transition-colors ${
+                  title.trim() === s
+                    ? "border-brand-600 bg-brand-50 text-brand-700 font-medium"
+                    : "border-gray-200 bg-gray-50 text-gray-600 hover:border-brand-300"
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div className="flex items-center justify-between">
         <button

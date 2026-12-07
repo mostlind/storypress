@@ -56,6 +56,11 @@ export interface Storybook {
   project_id: string;
   beats: StoryBeat[];
   cover_image_path: string | null;
+  back_cover_image_path?: string | null;
+  cover_brief?: string | null;
+  back_cover_brief?: string | null;
+  back_blurb?: string | null;
+  spine_color?: string | null;
   pdf_path: string | null;
   status: "generating" | "generating_images" | "ready" | "failed";
   created_at: string;

@@ -50,6 +50,7 @@ async function getLuluAccessToken(): Promise<string> {
 
 export interface LuluOrderOptions {
   orderId: string;
+  title?: string;
   interiorPdfUrl: string;
   coverPdfUrl: string;
   shippingAddress: ShippingAddress;
@@ -58,6 +59,7 @@ export interface LuluOrderOptions {
 
 export async function submitPrintOrder({
   orderId,
+  title,
   interiorPdfUrl,
   coverPdfUrl,
   shippingAddress,
@@ -72,7 +74,7 @@ export async function submitPrintOrder({
     contact_email: contactEmail,
     line_items: [
       {
-        title: "My Storybook",
+        title: title?.trim() || "My Storybook",
         quantity: 1,
         printable_normalization: {
           cover: { source_url: coverPdfUrl },

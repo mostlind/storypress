@@ -7,10 +7,17 @@ const redisConnection = makeRedisConnection();
 import {
   generateStoryBeats,
   generateBeatImage,
+  generateCoverImage,
+  generateBackCoverImage,
   selectBeatReferences,
+  suggestTitleAndCoverBriefs,
 } from "@/lib/gemini";
 import { createPromptLog } from "@/lib/prompt-log";
-import { generateInteriorPdf, generateCoverPdf } from "@/lib/pdf";
+import {
+  generateInteriorPdf,
+  generateCoverPdf,
+  extractSpineColor,
+} from "@/lib/pdf";
 import { submitPrintOrder } from "@/lib/lulu";
 import { createSupabaseServiceClient } from "@/lib/supabase-server";
 import { getSubmitPrintOrderQueue } from "@/lib/queue";
@@ -119,6 +126,30 @@ new Worker<GenerateStorybookJob>(
         }),
       );
 
+      // Generate cover/back briefs, back blurb, and a suggested title.
+      const coverMeta = await suggestTitleAndCoverBriefs({
+        conversation: project.conversation ?? [],
+        beats: generatedBeats,
+        characters,
+      });
+
+      // Replace the default/raw-first-message title if the user hasn't chosen one yet.
+      const firstUserMsg = (project.conversation ?? []).find(
+        (m: { role: string }) => m.role === "user",
+      )?.text;
+      const isDefaultTitle =
+        !project.title ||
+        project.title === "My Storybook" ||
+        (firstUserMsg && project.title === firstUserMsg.slice(0, 80)) ||
+        (firstUserMsg && project.title === firstUserMsg.slice(0, 60));
+
+      if (isDefaultTitle && coverMeta.title) {
+        await supabase
+          .from("projects")
+          .update({ title: coverMeta.title })
+          .eq("id", projectId);
+      }
+
       const { data: storybook, error: upsertError } = await supabase
         .from("storybooks")
         .upsert(
@@ -126,6 +157,11 @@ new Worker<GenerateStorybookJob>(
             project_id: projectId,
             beats: initialBeats,
             cover_image_path: null,
+            back_cover_image_path: null,
+            cover_brief: coverMeta.coverBrief,
+            back_cover_brief: coverMeta.backCoverBrief,
+            back_blurb: coverMeta.backBlurb,
+            spine_color: null,
             status: "generating_images",
           },
           { onConflict: "project_id" },
@@ -136,13 +172,17 @@ new Worker<GenerateStorybookJob>(
       if (upsertError || !storybook)
         throw new Error(`Failed to save storybook: ${upsertError?.message}`);
 
-      // Decide per-beat character portraits and scene reference photos via Decisions API.
+      // Decide per-beat (plus front cover) character portraits and scene reference photos.
       const beatBriefs = initialBeats.map((b) => b.illustration ?? b.text);
       const selections = await selectBeatReferences({
-        beats: beatBriefs,
+        beats: [...beatBriefs, coverMeta.coverBrief],
         characters,
         photoBuffers,
       });
+      const coverSelection = selections[beatBriefs.length] ?? {
+        characterIndices: [],
+        photoIndices: [],
+      };
 
       // ── Phase 2: Generate image for each beat (stateless, bounded concurrency) ──
       const beats: StoryBeat[] = [...initialBeats];
@@ -203,16 +243,77 @@ new Worker<GenerateStorybookJob>(
         }
       }
 
-      await Promise.all(
-        Array.from({ length: Math.min(CONCURRENCY, beats.length) }, () =>
+      // Generate front cover, spine color, and companion back cover in parallel with beats.
+      let coverImagePath: string | null = null;
+      let backCoverImagePath: string | null = null;
+      let spineColor: string | null = null;
+
+      async function generateCovers() {
+        console.log(`[generate-storybook] Phase 2: generating front cover...`);
+        const coverCharacters = coverSelection.characterIndices.map(
+          (c) => characters[c],
+        );
+        const coverPortraits = coverSelection.characterIndices
+          .map((c) => portraitByIndex.get(c))
+          .filter((p): p is { name: string; buffer: Buffer } => Boolean(p));
+        const coverPhotos = coverSelection.photoIndices.map(
+          (p) => photoBuffers[p],
+        );
+
+        const frontBuffer = await generateCoverImage({
+          brief: coverMeta.coverBrief,
+          characters: coverCharacters,
+          characterPortraits: coverPortraits,
+          referenceBuffers: coverPhotos,
+          log: bookLog,
+        });
+
+        if (frontBuffer) {
+          coverImagePath = `${projectId}/cover.jpg`;
+          await supabase.storage
+            .from("storybooks")
+            .upload(coverImagePath, frontBuffer, {
+              contentType: "image/jpeg",
+              upsert: true,
+            });
+          spineColor = await extractSpineColor(frontBuffer);
+        }
+
+        console.log(`[generate-storybook] Phase 2: generating back cover...`);
+        const backBuffer = await generateBackCoverImage({
+          brief: coverMeta.backCoverBrief,
+          frontCoverBuffer: frontBuffer,
+          log: bookLog,
+        });
+
+        if (backBuffer) {
+          backCoverImagePath = `${projectId}/back-cover.jpg`;
+          await supabase.storage
+            .from("storybooks")
+            .upload(backCoverImagePath, backBuffer, {
+              contentType: "image/jpeg",
+              upsert: true,
+            });
+        }
+      }
+
+      await Promise.all([
+        ...Array.from({ length: Math.min(CONCURRENCY, beats.length) }, () =>
           processNextBeat(),
         ),
-      );
+        generateCovers(),
+      ]);
 
       // Mark storybook and project as ready
       await supabase
         .from("storybooks")
-        .update({ status: "ready", beats })
+        .update({
+          status: "ready",
+          beats,
+          cover_image_path: coverImagePath,
+          back_cover_image_path: backCoverImagePath,
+          spine_color: spineColor,
+        })
         .eq("id", storybook.id);
       await supabase
         .from("projects")
@@ -278,8 +379,22 @@ new Worker<GeneratePdfJob>(
     );
     const interiorBuffer = await generateInteriorPdf(beats, getBeatImageBuffer);
 
+    const [frontCoverBuffer, backCoverBuffer] = await Promise.all([
+      storybook.cover_image_path
+        ? getBeatImageBuffer(storybook.cover_image_path)
+        : Promise.resolve(null),
+      storybook.back_cover_image_path
+        ? getBeatImageBuffer(storybook.back_cover_image_path)
+        : Promise.resolve(null),
+    ]);
+
     console.log(`[generate-pdf] Generating cover PDF...`);
-    const coverBuffer = await generateCoverPdf(title, interiorPageCount);
+    const coverBuffer = await generateCoverPdf(title, interiorPageCount, {
+      frontCoverBuffer,
+      backCoverBuffer,
+      backBlurb: storybook.back_blurb,
+      spineColor: storybook.spine_color,
+    });
 
     const pdfPath = `${projectId}/${storybookId}.pdf`;
     const coverPdfPath = `${projectId}/${storybookId}-cover.pdf`;
@@ -329,7 +444,7 @@ new Worker<SubmitPrintOrderJob>(
 
     const { data: order } = await supabase
       .from("orders")
-      .select("*, storybooks(*)")
+      .select("*, storybooks(*), projects(title)")
       .eq("id", orderId)
       .single();
 
@@ -362,6 +477,7 @@ new Worker<SubmitPrintOrderJob>(
     try {
       luluOrder = await submitPrintOrder({
         orderId,
+        title: order.projects?.title,
         interiorPdfUrl: interiorUrlData.signedUrl,
         coverPdfUrl: coverUrlData.signedUrl,
         shippingAddress: order.shipping_address,

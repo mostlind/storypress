@@ -1,0 +1,33 @@
+project_id   = "storypress-493121"
+region       = "us-central1"
+github_owner = "mostlind"
+github_repo  = "storypress"
+
+environments = {
+  dev = {
+    service_name                       = "fablebound-dev"
+    branch_pattern                     = "^main$"
+    next_public_supabase_url           = "https://your-dev-project.supabase.co"
+    next_public_supabase_anon_key      = "your-dev-anon-key"
+    next_public_stripe_publishable_key = "pk_test_..."
+    lulu_api_base                      = "https://api.sandbox.lulu.com"
+    min_instances                      = 0
+    max_instances                      = 1
+    cpu                                = "2"
+    memory                             = "2Gi"
+  }
+
+  # Uncomment when ready for production:
+  # prod = {
+  #   service_name                       = "fablebound"
+  #   branch_pattern                     = "^prod$"
+  #   next_public_supabase_url           = "https://your-prod-project.supabase.co"
+  #   next_public_supabase_anon_key      = "your-prod-anon-key"
+  #   next_public_stripe_publishable_key = "pk_live_..."
+  #   lulu_api_base                      = "https://api.lulu.com"
+  #   min_instances                      = 1
+  #   max_instances                      = 1
+  #   cpu                                = "2"
+  #   memory                             = "2Gi"
+  # }
+}

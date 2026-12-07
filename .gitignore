@@ -15,3 +15,10 @@ prompt-logs/
 template
 
 *.tsbuildinfo
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example

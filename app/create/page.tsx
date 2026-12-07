@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase";
+import { resizeImageForUpload, batchFilesBySize } from "@/lib/image-resize";
 import Image from "next/image";
 
 interface Message {
@@ -11,8 +12,10 @@ interface Message {
   photoUrls?: string[];
 }
 
-const GREETING = "Hey! Tell me about the trip or event you want to turn into a storybook. What happened, and what made it special?";
-const RETURNING_GREETING = "Welcome back! What would you like to add or change about your story?";
+const GREETING =
+  "Hey! Tell me about the trip or event you want to turn into a storybook. What happened, and what made it special?";
+const RETURNING_GREETING =
+  "Welcome back! What would you like to add or change about your story?";
 
 export default function CreatePageWrapper() {
   return (
@@ -57,11 +60,16 @@ function CreatePage() {
         .single();
 
       if (project?.conversation?.length) {
-        const loaded: Message[] = project.conversation.map((m: { role: string; text: string }) => ({
-          role: m.role as "user" | "assistant",
-          text: m.text,
-        }));
-        setMessages([...loaded, { role: "assistant", text: RETURNING_GREETING }]);
+        const loaded: Message[] = project.conversation.map(
+          (m: { role: string; text: string }) => ({
+            role: m.role as "user" | "assistant",
+            text: m.text,
+          }),
+        );
+        setMessages([
+          ...loaded,
+          { role: "assistant", text: RETURNING_GREETING },
+        ]);
       } else {
         setMessages([{ role: "assistant", text: RETURNING_GREETING }]);
       }
@@ -77,42 +85,87 @@ function CreatePage() {
 
   async function handlePhotoSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
     if (!files.length) return;
 
-    let { data: { user } } = await supabase.auth.getUser();
+    let {
+      data: { user },
+    } = await supabase.auth.getUser();
     if (!user) {
       const { data } = await supabase.auth.signInAnonymously();
       user = data.user;
     }
-    if (!user) { setError("Failed to start session"); return; }
+    if (!user) {
+      setError("Failed to start session");
+      return;
+    }
 
     setUploading(true);
     setError(null);
 
-    let pid = projectId;
-    if (!pid) {
-      const { data: project } = await supabase
-        .from("projects")
-        .insert({ user_id: user.id, title: "My Storybook", description: "", status: "draft", conversation: [] })
-        .select()
-        .single();
-      if (!project) { setError("Failed to start project"); setUploading(false); return; }
-      pid = project.id;
-      setProjectId(pid);
+    try {
+      let pid = projectId;
+      if (!pid) {
+        const { data: project } = await supabase
+          .from("projects")
+          .insert({
+            user_id: user.id,
+            title: "My Storybook",
+            description: "",
+            status: "draft",
+            conversation: [],
+          })
+          .select()
+          .single();
+        if (!project) {
+          setError("Failed to start project");
+          return;
+        }
+        pid = project.id;
+        setProjectId(pid);
+      }
+
+      const resizedFiles = await Promise.all(
+        files.map((f) => resizeImageForUpload(f)),
+      );
+      const batches = batchFilesBySize(resizedFiles);
+
+      const uploadedIds: string[] = [];
+      const previewUrls: string[] = [];
+
+      for (const batch of batches) {
+        const formData = new FormData();
+        formData.append("projectId", pid!);
+        batch.forEach((f) => formData.append("photos", f));
+
+        const res = await fetch("/api/upload", {
+          method: "POST",
+          body: formData,
+        });
+        const text = await res.text();
+        let data: { uploaded?: { id: string }[]; error?: string } = {};
+        try {
+          data = text ? JSON.parse(text) : {};
+        } catch {
+          // Non-JSON response (e.g. proxy 413/502)
+        }
+
+        if (!res.ok) {
+          setError(data.error ?? `Upload failed (${res.status})`);
+          return;
+        }
+
+        uploadedIds.push(...(data.uploaded ?? []).map((u) => u.id));
+        previewUrls.push(...batch.map((f) => URL.createObjectURL(f)));
+      }
+
+      setPendingPhotoIds((prev) => [...prev, ...uploadedIds]);
+      setPendingPreviewUrls((prev) => [...prev, ...previewUrls]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload photos");
+    } finally {
+      setUploading(false);
     }
-
-    const formData = new FormData();
-    formData.append("projectId", pid!);
-    files.forEach((f) => formData.append("photos", f));
-
-    const res = await fetch("/api/upload", { method: "POST", body: formData });
-    const data = await res.json();
-
-    if (!res.ok) { setError(data.error); setUploading(false); return; }
-
-    setPendingPhotoIds((prev) => [...prev, ...data.uploaded.map((u: { id: string }) => u.id)]);
-    setPendingPreviewUrls((prev) => [...prev, ...files.map((f) => URL.createObjectURL(f))]);
-    setUploading(false);
   }
 
   async function handleSend(e: React.FormEvent) {
@@ -120,14 +173,22 @@ function CreatePage() {
     if (!input.trim() && !pendingPhotoIds.length) return;
     if (thinking) return;
 
-    let { data: { user } } = await supabase.auth.getUser();
+    let {
+      data: { user },
+    } = await supabase.auth.getUser();
     if (!user) {
       const { data } = await supabase.auth.signInAnonymously();
       user = data.user;
     }
-    if (!user) { setError("Failed to start session"); return; }
+    if (!user) {
+      setError("Failed to start session");
+      return;
+    }
 
-    setMessages((prev) => [...prev, { role: "user", text: input, photoUrls: pendingPreviewUrls }]);
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", text: input, photoUrls: pendingPreviewUrls },
+    ]);
     const photoIdsToSend = [...pendingPhotoIds];
     setInput("");
     setPendingPreviewUrls([]);
@@ -138,13 +199,20 @@ function CreatePage() {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectId, message: input, photoIds: photoIdsToSend }),
+      body: JSON.stringify({
+        projectId,
+        message: input,
+        photoIds: photoIdsToSend,
+      }),
     });
 
     const data = await res.json();
     setThinking(false);
 
-    if (!res.ok) { setError(data.error ?? "Something went wrong"); return; }
+    if (!res.ok) {
+      setError(data.error ?? "Something went wrong");
+      return;
+    }
     if (!projectId) setProjectId(data.projectId);
 
     setMessages((prev) => [...prev, { role: "assistant", text: data.reply }]);
@@ -187,7 +255,10 @@ function CreatePage() {
           <h1 className="font-semibold text-gray-900">
             {existingProjectId ? "Add more detail" : "Create a storybook"}
           </h1>
-          <p className="text-xs text-gray-400 mt-0.5">Tell your story — we'll ask questions, then turn it into a printed book.</p>
+          <p className="text-xs text-gray-400 mt-0.5">
+            Tell your story — we'll ask questions, then turn it into a printed
+            book.
+          </p>
         </div>
         {existingProjectId && (
           <div className="flex gap-2">
@@ -210,23 +281,37 @@ function CreatePage() {
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-6 py-6 space-y-4">
         {messages.map((msg, i) => (
-          <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
+          <div
+            key={i}
+            className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+          >
             <div className="max-w-[80%] space-y-2">
               {msg.photoUrls?.length ? (
                 <div className="grid grid-cols-3 gap-1.5">
                   {msg.photoUrls.map((url, j) => (
-                    <div key={j} className="relative aspect-square rounded-lg overflow-hidden bg-gray-100">
-                      <Image src={url} alt="" fill className="object-cover" unoptimized />
+                    <div
+                      key={j}
+                      className="relative aspect-square rounded-lg overflow-hidden bg-gray-100"
+                    >
+                      <Image
+                        src={url}
+                        alt=""
+                        fill
+                        className="object-cover"
+                        unoptimized
+                      />
                     </div>
                   ))}
                 </div>
               ) : null}
               {msg.text && (
-                <div className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                  msg.role === "user"
-                    ? "bg-brand-600 text-white rounded-tr-sm"
-                    : "bg-gray-100 text-gray-800 rounded-tl-sm"
-                }`}>
+                <div
+                  className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                    msg.role === "user"
+                      ? "bg-brand-600 text-white rounded-tr-sm"
+                      : "bg-gray-100 text-gray-800 rounded-tl-sm"
+                  }`}
+                >
                   {msg.text}
                 </div>
               )}
@@ -254,8 +339,17 @@ function CreatePage() {
       {pendingPreviewUrls.length > 0 && (
         <div className="px-6 flex gap-2 flex-wrap pb-2">
           {pendingPreviewUrls.map((url, i) => (
-            <div key={i} className="relative w-14 h-14 rounded-lg overflow-hidden bg-gray-100">
-              <Image src={url} alt="" fill className="object-cover" unoptimized />
+            <div
+              key={i}
+              className="relative w-14 h-14 rounded-lg overflow-hidden bg-gray-100"
+            >
+              <Image
+                src={url}
+                alt=""
+                fill
+                className="object-cover"
+                unoptimized
+              />
             </div>
           ))}
         </div>
@@ -275,11 +369,25 @@ function CreatePage() {
 
           <button
             type="submit"
-            disabled={thinking || uploading || (!input.trim() && !pendingPhotoIds.length)}
+            disabled={
+              thinking ||
+              uploading ||
+              (!input.trim() && !pendingPhotoIds.length)
+            }
             className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full bg-brand-600 hover:bg-brand-700 text-white disabled:opacity-40 transition-colors"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 12h14M12 5l7 7-7 7" />
+            <svg
+              className="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M5 12h14M12 5l7 7-7 7"
+              />
             </svg>
           </button>
         </form>
@@ -299,8 +407,18 @@ function CreatePage() {
           disabled={uploading}
           className="w-full flex items-center justify-center gap-2 py-2.5 rounded-2xl border border-gray-200 hover:border-gray-300 text-sm text-gray-500 hover:text-gray-700 font-medium disabled:opacity-40 transition-colors"
         >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          <svg
+            className="w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+            />
           </svg>
           {uploading ? "Uploading..." : "Upload photos"}
         </button>

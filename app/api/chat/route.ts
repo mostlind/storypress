@@ -5,11 +5,15 @@ import { chat } from "@/lib/gemini";
 
 export async function POST(req: NextRequest) {
   const supabase = await createSupabaseServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { projectId, message, photoIds } = await req.json();
-  if (!message?.trim()) return NextResponse.json({ error: "Message required" }, { status: 400 });
+  if (!message?.trim())
+    return NextResponse.json({ error: "Message required" }, { status: 400 });
 
   // Create project on first message if none exists
   let resolvedProjectId = projectId;
@@ -26,7 +30,10 @@ export async function POST(req: NextRequest) {
       .select()
       .single();
     if (createError || !project) {
-      return NextResponse.json({ error: createError?.message ?? "Failed to create project" }, { status: 500 });
+      return NextResponse.json(
+        { error: createError?.message ?? "Failed to create project" },
+        { status: 500 },
+      );
     }
     resolvedProjectId = project.id;
   }
@@ -39,7 +46,8 @@ export async function POST(req: NextRequest) {
     .eq("user_id", user.id)
     .single();
 
-  if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+  if (!project)
+    return NextResponse.json({ error: "Project not found" }, { status: 404 });
 
   // Fetch any photos attached to this message
   let attachedPhotos: { id: string; storage_path: string }[] = [];
@@ -55,26 +63,42 @@ export async function POST(req: NextRequest) {
   // Download attached photo buffers for Gemini
   const photoBuffers: { id: string; buffer: Buffer }[] = [];
   for (const photo of attachedPhotos) {
-    const { data } = await supabase.storage.from("photos").download(photo.storage_path);
-    if (data) photoBuffers.push({ id: photo.id, buffer: Buffer.from(await data.arrayBuffer()) });
+    const { data } = await supabase.storage
+      .from("photos")
+      .download(photo.storage_path);
+    if (data)
+      photoBuffers.push({
+        id: photo.id,
+        buffer: Buffer.from(await data.arrayBuffer()),
+      });
   }
 
-  const userMessage = { role: "user" as const, text: message, photo_ids: photoIds ?? [] };
+  const userMessage = {
+    role: "user" as const,
+    text: message,
+    photo_ids: photoIds ?? [],
+  };
   const conversation = [...(project.conversation ?? []), userMessage];
 
   // Get AI response
-  const { reply, isReady } = await chat({ conversation, newPhotoBuffers: photoBuffers });
+  const { reply, isReady } = await chat({
+    conversation,
+    newPhotoBuffers: photoBuffers,
+  });
 
-  const assistantMessage = { role: "assistant" as const, text: reply, photo_ids: [] };
+  const assistantMessage = {
+    role: "assistant" as const,
+    text: reply,
+    photo_ids: [],
+  };
   const updatedConversation = [...conversation, assistantMessage];
 
   // Save conversation, update title from first message
-  const updates: Record<string, unknown> = { conversation: updatedConversation };
+  const updates: Record<string, unknown> = {
+    conversation: updatedConversation,
+  };
   if (!project.conversation?.length) {
     updates.title = message.slice(0, 80);
-  }
-  if (isReady) {
-    updates.status = "generating";
   }
 
   await supabase.from("projects").update(updates).eq("id", resolvedProjectId);

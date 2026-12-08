@@ -10,6 +10,7 @@ interface Message {
   role: "user" | "assistant";
   text: string;
   photoUrls?: string[];
+  readyPrompt?: boolean;
 }
 
 const GREETING =
@@ -39,11 +40,14 @@ function CreatePage() {
   const [pendingPreviewUrls, setPendingPreviewUrls] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [thinking, setThinking] = useState(false);
+  const [isReady, setIsReady] = useState(false);
+  const [readyPromptDismissed, setReadyPromptDismissed] = useState(false);
   const [loading, setLoading] = useState(!!existingProjectId);
   const [error, setError] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Load existing conversation if projectId is provided
   useEffect(() => {
@@ -215,11 +219,16 @@ function CreatePage() {
     }
     if (!projectId) setProjectId(data.projectId);
 
-    setMessages((prev) => [...prev, { role: "assistant", text: data.reply }]);
-
-    if (data.isReady) {
-      router.push(`/projects/${data.projectId}/characters`);
+    const becameReady = Boolean(data.isReady);
+    if (becameReady) {
+      setIsReady(true);
+      setReadyPromptDismissed(false);
     }
+
+    setMessages((prev) => [
+      ...prev,
+      { role: "assistant", text: data.reply, readyPrompt: becameReady },
+    ]);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -250,7 +259,7 @@ function CreatePage() {
   return (
     <main className="flex flex-col h-screen max-w-2xl mx-auto">
       {/* Header */}
-      <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+      <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between gap-4">
         <div>
           <h1 className="font-semibold text-gray-900">
             {existingProjectId ? "Add more detail" : "Create a storybook"}
@@ -260,7 +269,7 @@ function CreatePage() {
             book.
           </p>
         </div>
-        {existingProjectId && (
+        {existingProjectId ? (
           <div className="flex gap-2">
             <button
               onClick={() => router.push(`/projects/${existingProjectId}`)}
@@ -275,6 +284,36 @@ function CreatePage() {
               Regenerate
             </button>
           </div>
+        ) : (
+          isReady &&
+          projectId && (
+            <div className="relative inline-flex flex-shrink-0 group">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-1 rounded-xl bg-gradient-to-r from-brand-500 via-fuchsia-500 to-brand-600 blur-md animate-glow-pulse group-hover:opacity-100 transition-opacity"
+              />
+              <button
+                type="button"
+                onClick={() => router.push(`/projects/${projectId}/characters`)}
+                className="relative inline-flex items-center gap-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium px-3.5 py-2 shadow-sm transition-colors"
+              >
+                Generate storybook
+                <svg
+                  className="w-3.5 h-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M13 7l5 5m0 0l-5 5m5-5H6"
+                  />
+                </svg>
+              </button>
+            </div>
+          )
         )}
       </div>
 
@@ -315,6 +354,46 @@ function CreatePage() {
                   {msg.text}
                 </div>
               )}
+              {msg.readyPrompt &&
+                !readyPromptDismissed &&
+                !existingProjectId &&
+                projectId &&
+                i === messages.length - 1 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        router.push(`/projects/${projectId}/characters`)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium px-3.5 py-2 transition-colors"
+                    >
+                      Yes, let&apos;s generate
+                      <svg
+                        className="w-3.5 h-3.5"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M13 7l5 5m0 0l-5 5m5-5H6"
+                        />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReadyPromptDismissed(true);
+                        textareaRef.current?.focus();
+                      }}
+                      className="rounded-xl border border-gray-200 hover:border-gray-300 text-gray-600 hover:text-gray-800 text-xs font-medium px-3.5 py-2 transition-colors"
+                    >
+                      Add more detail
+                    </button>
+                  </div>
+                )}
             </div>
           </div>
         ))}
@@ -359,6 +438,7 @@ function CreatePage() {
       <div className="px-6 py-4 border-t border-gray-100 space-y-2">
         <form onSubmit={handleSend} className="flex items-end gap-3">
           <textarea
+            ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}

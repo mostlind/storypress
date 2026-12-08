@@ -1,9 +1,4 @@
-import {
-  GoogleGenAI,
-  PartMediaResolutionLevel,
-  type Content,
-  type Part,
-} from "@google/genai";
+import { GoogleGenAI, type Content, type Part } from "@google/genai";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { createPromptLog, type PromptLog } from "@/lib/prompt-log";
@@ -524,24 +519,16 @@ export async function selectBeatReferences({
 
 // ─── Phase 2: Generate beat images ───────────────────────────────────────────
 
-const REFERENCE_RESOLUTION = {
-  level: PartMediaResolutionLevel.MEDIA_RESOLUTION_HIGH,
-};
-
 // ~234 DPI at the 8.75" bleed size.
 const IMAGE_CONFIG = { aspectRatio: "1:1", imageSize: "2K" };
 const PORTRAIT_IMAGE_CONFIG = { aspectRatio: "1:1", imageSize: "1K" };
 
-function toInlineImage(
-  buf: Buffer,
-  mediaResolution?: Part["mediaResolution"],
-): Part {
+function toInlineImage(buf: Buffer): Part {
   return {
     inlineData: {
       mimeType: "image/jpeg",
       data: buf.toString("base64"),
     },
-    mediaResolution,
   };
 }
 
@@ -607,7 +594,7 @@ Each image is a square, printed as a full-bleed 8.5x8.5 inch page.${castSection}
       {
         text: `CHARACTER IDENTITY REFERENCE — this is ${p.name}. This portrait is the authoritative visual truth for ${p.name}. Reproduce this exact face (face shape, eyes, nose, mouth, hair, facial hair or clean-shaven look, skin tone, and build) wherever ${p.name} appears in the scene.`,
       },
-      toInlineImage(p.buffer, REFERENCE_RESOLUTION),
+      toInlineImage(p.buffer),
     );
   }
 
@@ -623,7 +610,7 @@ Each image is a square, printed as a full-bleed 8.5x8.5 inch page.${castSection}
       text: "SCENE REFERENCE PHOTO(S) — use these for accurate setting, landmark, object, or outfit details, rendered in the illustrated style (not photorealistic). Keep faces faithful to the character portraits above.",
     });
     for (const buf of refs) {
-      parts.push(toInlineImage(buf, REFERENCE_RESOLUTION));
+      parts.push(toInlineImage(buf));
     }
   }
 
@@ -730,7 +717,7 @@ ${style.prompt}`,
       text: `REFERENCE PHOTO(S) OF ${name} — Facial likeness is the top priority. Carefully preserve this exact person's face shape, eyes, eyebrows, nose, mouth, smile, hair color/style, facial hair (or clean-shaven look), age, and skin tone. If the photo contradicts the written description, trust the photo. Render them in the painted illustration style (not photorealistic), without genericizing or beautifying their face.`,
     });
     for (const buf of referencePhotos) {
-      parts.push(toInlineImage(buf, REFERENCE_RESOLUTION));
+      parts.push(toInlineImage(buf));
     }
   }
 
@@ -917,7 +904,7 @@ This is a full-bleed square hardcover front wrap (8.5x8.5 inch trim plus generou
       {
         text: `CHARACTER IDENTITY REFERENCE — this is ${p.name}. Reproduce this exact face (face shape, eyes, nose, mouth, hair, facial hair or clean-shaven look, skin tone, and build) wherever ${p.name} appears on the cover.`,
       },
-      toInlineImage(p.buffer, REFERENCE_RESOLUTION),
+      toInlineImage(p.buffer),
     );
   }
 
@@ -933,7 +920,7 @@ This is a full-bleed square hardcover front wrap (8.5x8.5 inch trim plus generou
       text: "SCENE REFERENCE PHOTO(S) — use these for accurate setting or landmark details, rendered in the illustrated style (not photorealistic).",
     });
     for (const buf of referenceBuffers) {
-      parts.push(toInlineImage(buf, REFERENCE_RESOLUTION));
+      parts.push(toInlineImage(buf));
     }
   }
 

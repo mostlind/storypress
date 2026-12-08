@@ -13,14 +13,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { projectId, sessionId } = (await req.json()) as {
+  const { projectId, paymentIntentId } = (await req.json()) as {
     projectId?: string;
-    sessionId?: string;
+    paymentIntentId?: string;
   };
 
-  if (!projectId || !sessionId) {
+  if (!projectId || !paymentIntentId) {
     return NextResponse.json(
-      { error: "Missing projectId or sessionId" },
+      { error: "Missing projectId or paymentIntentId" },
       { status: 400 },
     );
   }
@@ -36,37 +36,32 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
 
-  const session = await getStripe().checkout.sessions.retrieve(sessionId);
+  const paymentIntent =
+    await getStripe().paymentIntents.retrieve(paymentIntentId);
 
   if (
-    session.metadata?.type !== "ebook_unlock" ||
-    session.metadata?.projectId !== projectId
+    paymentIntent.metadata?.type !== "ebook_unlock" ||
+    paymentIntent.metadata?.projectId !== projectId
   ) {
     return NextResponse.json(
-      { error: "Checkout session does not match project" },
+      { error: "Payment does not match project" },
       { status: 400 },
     );
   }
 
-  if (session.payment_status !== "paid") {
+  if (paymentIntent.status !== "succeeded") {
     return NextResponse.json(
       { error: "Payment has not completed yet" },
       { status: 402 },
     );
   }
 
-  const paymentIntentId =
-    typeof session.payment_intent === "string"
-      ? session.payment_intent
-      : (session.payment_intent?.id ?? null);
-
   const result = await unlockProjectAndEnqueue({
     projectId,
     userId: user.id,
-    paidCents: session.amount_total ?? EBOOK_PRICE_CENTS,
-    paymentIntentId,
-    sessionId: session.id,
-    email: session.customer_details?.email ?? session.customer_email ?? null,
+    paidCents: paymentIntent.amount_received || EBOOK_PRICE_CENTS,
+    paymentIntentId: paymentIntent.id,
+    email: paymentIntent.receipt_email ?? paymentIntent.metadata?.email ?? null,
   });
 
   return NextResponse.json(result);

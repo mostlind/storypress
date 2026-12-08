@@ -3,7 +3,19 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { loadStripe } from "@stripe/stripe-js";
+import {
+  Elements,
+  PaymentElement,
+  useStripe,
+  useElements,
+} from "@stripe/react-stripe-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase";
+
+const stripePromise = loadStripe(
+  process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!,
+);
 
 interface CharacterPreview {
   name: string;
@@ -55,12 +67,15 @@ export default function LockedStorybookPreview({
   characters,
   checkoutCancelled = false,
 }: LockedStorybookPreviewProps) {
+  const router = useRouter();
   const supabase = createSupabaseBrowserClient();
   const [email, setEmail] = useState(initialEmail);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [paymentIntentId, setPaymentIntentId] = useState<string | null>(null);
 
-  async function handleUnlock(e: React.FormEvent) {
+  async function handleContinueToPayment(e: React.FormEvent) {
     e.preventDefault();
     const trimmedEmail = email.trim();
     if (!trimmedEmail) return;
@@ -91,16 +106,18 @@ export default function LockedStorybookPreview({
       }
 
       if (data.alreadyUnlocked) {
-        window.location.reload();
+        router.refresh();
         return;
       }
 
-      if (data.url) {
-        window.location.href = data.url;
+      if (data.clientSecret && data.paymentIntentId) {
+        setClientSecret(data.clientSecret);
+        setPaymentIntentId(data.paymentIntentId);
+        setLoading(false);
         return;
       }
 
-      setError("Checkout URL missing. Please try again.");
+      setError("Could not initialize payment. Please try again.");
       setLoading(false);
     } catch {
       setError("Something went wrong starting checkout. Please try again.");
@@ -213,94 +230,144 @@ export default function LockedStorybookPreview({
           </div>
 
           <div className="p-6 space-y-5">
-            {checkoutCancelled && (
+            {checkoutCancelled && !clientSecret && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
                 Checkout was canceled — you haven&apos;t been charged.
               </div>
             )}
 
-            {/* Cast portraits row inside modal */}
-            {characters.some((c) => c.portraitUrl) && (
-              <div className="flex items-center gap-3 rounded-2xl bg-[#faf8f5] border border-stone-200/80 p-3">
-                <div className="flex -space-x-2 overflow-hidden">
-                  {characters
-                    .filter((c) => c.portraitUrl)
-                    .slice(0, 4)
-                    .map((c, idx) => (
-                      <div
-                        key={idx}
-                        className="relative w-10 h-10 rounded-full overflow-hidden ring-2 ring-white bg-stone-100"
-                      >
-                        <Image
-                          src={c.portraitUrl!}
-                          alt={c.name}
-                          fill
-                          className="object-cover"
-                          unoptimized
-                        />
-                      </div>
-                    ))}
+            {clientSecret && paymentIntentId ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between rounded-xl bg-[#faf8f5] border border-stone-200/80 px-3.5 py-2.5 text-xs">
+                  <span className="text-stone-600 truncate">
+                    Receipt to{" "}
+                    <strong className="font-medium text-stone-900">
+                      {email}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClientSecret(null);
+                      setPaymentIntentId(null);
+                      setError(null);
+                    }}
+                    className="ml-3 shrink-0 font-medium text-brand-600 hover:text-brand-700"
+                  >
+                    Change
+                  </button>
                 </div>
-                <p className="text-xs text-stone-600 leading-relaxed">
-                  Your cast is ready! Unlock to write and illustrate all 12
-                  pages &amp; cover art.
-                </p>
+
+                <Elements
+                  stripe={stripePromise}
+                  options={{
+                    clientSecret,
+                    appearance: {
+                      theme: "stripe",
+                      variables: { colorPrimary: "#9333ea" },
+                    },
+                  }}
+                >
+                  <EmbeddedUnlockPaymentForm
+                    projectId={projectId}
+                    paymentIntentId={paymentIntentId}
+                  />
+                </Elements>
               </div>
+            ) : (
+              <>
+                {/* Cast portraits row inside modal */}
+                {characters.some((c) => c.portraitUrl) && (
+                  <div className="flex items-center gap-3 rounded-2xl bg-[#faf8f5] border border-stone-200/80 p-3">
+                    <div className="flex -space-x-2 overflow-hidden">
+                      {characters
+                        .filter((c) => c.portraitUrl)
+                        .slice(0, 4)
+                        .map((c, idx) => (
+                          <div
+                            key={idx}
+                            className="relative w-10 h-10 rounded-full overflow-hidden ring-2 ring-white bg-stone-100"
+                          >
+                            <Image
+                              src={c.portraitUrl!}
+                              alt={c.name}
+                              fill
+                              className="object-cover"
+                              unoptimized
+                            />
+                          </div>
+                        ))}
+                    </div>
+                    <p className="text-xs text-stone-600 leading-relaxed">
+                      Your cast is ready! Unlock to write and illustrate all 12
+                      pages &amp; cover art.
+                    </p>
+                  </div>
+                )}
+
+                <ul className="space-y-2.5 text-sm text-stone-700">
+                  <li className="flex items-start gap-2.5">
+                    <CheckIcon />
+                    <span>
+                      12 original full-bleed illustrations + custom story
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckIcon />
+                    <span>
+                      Custom front, back &amp; spine hardcover wrap art
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckIcon />
+                    <span>
+                      Edit any text + up to 15 illustration regenerations
+                      included
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckIcon />
+                    <span>
+                      <strong className="font-semibold text-stone-900">
+                        $7.99 credited toward a hardcover
+                      </strong>{" "}
+                      ($42.00 instead of $49.99 when you order print)
+                    </span>
+                  </li>
+                </ul>
+
+                <form
+                  onSubmit={handleContinueToPayment}
+                  className="space-y-3 pt-1"
+                >
+                  <div>
+                    <label className="block text-xs font-medium text-stone-600 mb-1.5">
+                      Email — for your receipt &amp; saved storybook link
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    />
+                  </div>
+
+                  {error && <p className="text-xs text-red-600">{error}</p>}
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full rounded-xl bg-brand-600 hover:bg-brand-700 text-white py-3 text-sm font-semibold shadow-md shadow-brand-600/20 disabled:opacity-50 transition-colors"
+                  >
+                    {loading
+                      ? "Loading payment..."
+                      : "Continue to payment — $7.99"}
+                  </button>
+                </form>
+              </>
             )}
-
-            <ul className="space-y-2.5 text-sm text-stone-700">
-              <li className="flex items-start gap-2.5">
-                <CheckIcon />
-                <span>12 original full-bleed illustrations + custom story</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckIcon />
-                <span>Custom front, back &amp; spine hardcover wrap art</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckIcon />
-                <span>
-                  Edit any text + up to 15 illustration regenerations included
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckIcon />
-                <span>
-                  <strong className="font-semibold text-stone-900">
-                    $7.99 credited toward a hardcover
-                  </strong>{" "}
-                  ($42.00 instead of $49.99 when you order print)
-                </span>
-              </li>
-            </ul>
-
-            <form onSubmit={handleUnlock} className="space-y-3 pt-1">
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1.5">
-                  Email — for your receipt &amp; saved storybook link
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                />
-              </div>
-
-              {error && <p className="text-xs text-red-600">{error}</p>}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full rounded-xl bg-brand-600 hover:bg-brand-700 text-white py-3 text-sm font-semibold shadow-md shadow-brand-600/20 disabled:opacity-50 transition-colors"
-              >
-                {loading
-                  ? "Redirecting to checkout..."
-                  : "Unlock Digital Storybook — $7.99"}
-              </button>
-            </form>
 
             <div className="flex items-center justify-between pt-1 text-xs text-stone-400">
               <Link
@@ -315,6 +382,77 @@ export default function LockedStorybookPreview({
         </div>
       </div>
     </div>
+  );
+}
+
+function EmbeddedUnlockPaymentForm({
+  projectId,
+  paymentIntentId,
+}: {
+  projectId: string;
+  paymentIntentId: string;
+}) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const router = useRouter();
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!stripe || !elements) return;
+
+    setSubmitting(true);
+    setError(null);
+
+    const { error: stripeError, paymentIntent } = await stripe.confirmPayment({
+      elements,
+      confirmParams: {
+        return_url: `${window.location.origin}/projects/${projectId}?checkout=success`,
+      },
+      redirect: "if_required",
+    });
+
+    if (stripeError) {
+      setError(stripeError.message ?? "Payment failed. Please try again.");
+      setSubmitting(false);
+      return;
+    }
+
+    const confirmedId = paymentIntent?.id ?? paymentIntentId;
+    const confirmRes = await fetch("/api/ebook/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectId, paymentIntentId: confirmedId }),
+    });
+
+    if (!confirmRes.ok) {
+      const data = await confirmRes.json().catch(() => ({}));
+      setError(
+        data.error ??
+          "Payment succeeded, but starting generation failed. Please refresh.",
+      );
+      setSubmitting(false);
+      return;
+    }
+
+    router.refresh();
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {error && <p className="text-xs text-red-600">{error}</p>}
+
+      <PaymentElement />
+
+      <button
+        type="submit"
+        disabled={submitting || !stripe}
+        className="w-full rounded-xl bg-brand-600 hover:bg-brand-700 text-white py-3 text-sm font-semibold shadow-md shadow-brand-600/20 disabled:opacity-50 transition-colors"
+      >
+        {submitting ? "Unlocking your storybook..." : "Pay $7.99 & generate"}
+      </button>
+    </form>
   );
 }
 

@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { createEbookCheckoutSession } from "@/lib/stripe";
+import { createEbookPaymentIntent, EBOOK_PRICE_CENTS } from "@/lib/stripe";
 import { z } from "zod";
 
 const CheckoutSchema = z.object({
@@ -44,30 +44,31 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ alreadyUnlocked: true });
   }
 
-  await supabase
-    .from("projects")
-    .update({ contact_email: email })
-    .eq("id", projectId);
-
-  const origin =
-    req.headers.get("origin") ??
-    process.env.NEXT_PUBLIC_APP_URL ??
-    "http://localhost:3000";
-
-  const session = await createEbookCheckoutSession({
+  const paymentIntent = await createEbookPaymentIntent({
     projectId,
     userId: user.id,
     email,
-    origin,
     title: project.title,
   });
 
-  if (!session.url) {
+  if (!paymentIntent.client_secret) {
     return NextResponse.json(
-      { error: "Failed to create Stripe Checkout session" },
+      { error: "Failed to initialize payment" },
       { status: 500 },
     );
   }
 
-  return NextResponse.json({ url: session.url, sessionId: session.id });
+  await supabase
+    .from("projects")
+    .update({
+      contact_email: email,
+      ebook_stripe_payment_intent_id: paymentIntent.id,
+    })
+    .eq("id", projectId);
+
+  return NextResponse.json({
+    clientSecret: paymentIntent.client_secret,
+    paymentIntentId: paymentIntent.id,
+    amountCents: EBOOK_PRICE_CENTS,
+  });
 }

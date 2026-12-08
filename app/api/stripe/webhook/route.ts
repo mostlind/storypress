@@ -49,6 +49,21 @@ export async function POST(req: NextRequest) {
 
   if (event.type === "payment_intent.succeeded") {
     const paymentIntent = event.data.object as Stripe.PaymentIntent;
+
+    if (
+      paymentIntent.metadata.type === "ebook_unlock" &&
+      paymentIntent.metadata.projectId
+    ) {
+      await unlockProjectAndEnqueue({
+        projectId: paymentIntent.metadata.projectId,
+        userId: paymentIntent.metadata.userId ?? "",
+        paidCents: paymentIntent.amount_received || EBOOK_PRICE_CENTS,
+        paymentIntentId: paymentIntent.id,
+        email:
+          paymentIntent.receipt_email ?? paymentIntent.metadata.email ?? null,
+      });
+    }
+
     const orderId = paymentIntent.metadata.orderId;
 
     if (orderId) {

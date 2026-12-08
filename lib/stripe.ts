@@ -36,44 +36,30 @@ export async function createPaymentIntent(
   });
 }
 
-export async function createEbookCheckoutSession({
+export async function createEbookPaymentIntent({
   projectId,
   userId,
   email,
-  origin,
   title,
 }: {
   projectId: string;
   userId: string;
   email: string;
-  origin: string;
   title?: string;
 }) {
-  return getStripe().checkout.sessions.create({
-    mode: "payment",
-    customer_email: email,
-    line_items: [
-      {
-        price_data: {
-          currency: "usd",
-          unit_amount: EBOOK_PRICE_CENTS,
-          product_data: {
-            name: "Fablebound Digital Storybook",
-            description: title
-              ? `"${title}" — 12 illustrated pages + cover art ($7.99 credited toward hardcover print)`
-              : "12 illustrated pages + cover art ($7.99 credited toward hardcover print)",
-          },
-        },
-        quantity: 1,
-      },
-    ],
+  return getStripe().paymentIntents.create({
+    amount: EBOOK_PRICE_CENTS,
+    currency: "usd",
+    receipt_email: email,
+    description: title
+      ? `Fablebound Digital Storybook — "${title}"`
+      : "Fablebound Digital Storybook",
+    automatic_payment_methods: { enabled: true },
     metadata: {
       type: "ebook_unlock",
       projectId,
       userId,
       email,
     },
-    success_url: `${origin}/projects/${projectId}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/projects/${projectId}?checkout=cancelled`,
   });
 }

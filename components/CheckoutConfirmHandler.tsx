@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 
 export default function CheckoutConfirmHandler({
   projectId,
-  sessionId,
+  paymentIntentId,
 }: {
   projectId: string;
-  sessionId: string;
+  paymentIntentId: string;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +21,7 @@ export default function CheckoutConfirmHandler({
         const res = await fetch("/api/ebook/confirm", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId, sessionId }),
+          body: JSON.stringify({ projectId, paymentIntentId }),
         });
         const data = await res.json();
         if (!res.ok) {
@@ -45,7 +45,7 @@ export default function CheckoutConfirmHandler({
     return () => {
       cancelled = true;
     };
-  }, [projectId, sessionId, router]);
+  }, [projectId, paymentIntentId, router]);
 
   return (
     <main className="flex flex-col h-screen items-center justify-center gap-4 px-6 text-center">

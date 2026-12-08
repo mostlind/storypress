@@ -16,10 +16,13 @@ export default async function ProjectPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ checkout?: string; session_id?: string }>;
+  searchParams: Promise<{
+    checkout?: string;
+    payment_intent?: string;
+  }>;
 }) {
   const { id } = await params;
-  const { checkout, session_id: sessionId } = await searchParams;
+  const { checkout, payment_intent: paymentIntentId } = await searchParams;
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -35,10 +38,13 @@ export default async function ProjectPage({
 
   if (!project) notFound();
 
-  // Confirm Stripe Checkout immediately on return (also handled idempotently by webhook)
-  if (checkout === "success" && sessionId && !project.ebook_unlocked) {
+  // Confirm redirect-based Stripe payments on return (also handled idempotently by webhook)
+  if (checkout === "success" && paymentIntentId && !project.ebook_unlocked) {
     return (
-      <CheckoutConfirmHandler projectId={project.id} sessionId={sessionId} />
+      <CheckoutConfirmHandler
+        projectId={project.id}
+        paymentIntentId={paymentIntentId}
+      />
     );
   }
 

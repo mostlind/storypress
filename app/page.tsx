@@ -76,6 +76,10 @@ const FAQS = [
     a: "Phone photos are fine. They're used as reference for faces, places, and details — the final art is illustrated, not photo-edited, so lighting and framing don't have to be perfect.",
   },
   {
+    q: "How does pricing work?",
+    a: "Interviewing, uploading photos, and painting your character portraits are free. Unlocking the full Digital Storybook — all 12 illustrated pages, cover art, and up to 15 regenerations — is $7.99. If you order a printed hardcover ($49.99, shipping included), your $7.99 is credited in full so you only pay $42.00.",
+  },
+  {
     q: "Can I order more than one copy?",
     a: "Yes. Once a book is finished you can reorder it as many times as you like — handy for siblings, grandparents, and wedding parties.",
   },
@@ -96,13 +100,20 @@ const OCCASIONS = [
   "Summer at the lake",
 ];
 
-const INCLUDED = [
-  '8×8" square hardcover, premium color interior',
-  "12 original full-bleed illustrations",
+const EBOOK_INCLUDED = [
+  "12 original full-bleed illustrations in one cohesive art style",
   "A custom story written from your interview",
-  "Character portraits for everyone in the book",
-  "Unlimited rewrites and regenerations before printing",
+  "Custom front, back & spine hardcover wrap art",
+  "Edit any text + up to 15 illustration regenerations",
+  "Full $7.99 credited toward a printed hardcover",
+];
+
+const HARDCOVER_INCLUDED = [
+  '8×8" square hardcover, premium color interior',
+  "24 printed pages + glossy custom wrap cover",
+  "Everything from your Digital Storybook ready for print",
   "Printing and shipping included",
+  "Pay just $42.00 after your $7.99 eBook credit ($49.99 total)",
 ];
 
 export default function LandingPage() {
@@ -197,8 +208,12 @@ export default function LandingPage() {
                 </a>
               </div>
               <p className="mt-5 text-sm text-stone-500">
-                $49.99 per hardcover, printing and shipping included. Free to
-                create and preview — nothing prints until you approve it.
+                Free to chat and paint your cast portraits. Unlock your 12-page
+                illustrated Digital Storybook for{" "}
+                <strong className="font-medium text-stone-700">$7.99</strong> —
+                credited in full toward a{" "}
+                <strong className="font-medium text-stone-700">$49.99</strong>{" "}
+                printed hardcover ($42.00 after credit, shipping included).
               </p>
             </div>
 
@@ -291,39 +306,82 @@ export default function LandingPage() {
         >
           <SectionHeading
             eyebrow="Pricing"
-            title="One book, one price"
-            subtitle="No subscription, no credits, no surprises at checkout."
+            title="Start free. Unlock for $7.99."
+            subtitle="Your $7.99 Digital Storybook fee is credited in full if you order a printed hardcover."
           />
-          <div className="mx-auto mt-14 max-w-xl overflow-hidden rounded-[2rem] border border-stone-200 bg-white shadow-xl shadow-stone-900/5">
-            <div className="bg-brand-600 px-8 py-5 text-center">
-              <p className="text-xs font-medium uppercase tracking-[0.2em] text-brand-100">
-                The Fablebound hardcover
-              </p>
+          <div className="mx-auto mt-14 grid max-w-4xl grid-cols-1 gap-6 md:grid-cols-2">
+            {/* Digital Storybook */}
+            <div className="flex flex-col overflow-hidden rounded-[2rem] border border-stone-200 bg-white shadow-lg shadow-stone-900/5">
+              <div className="bg-stone-900 px-8 py-5 text-center">
+                <p className="text-xs font-medium uppercase tracking-[0.2em] text-stone-300">
+                  Step 1 · Digital Storybook (eBook)
+                </p>
+              </div>
+              <div className="flex flex-1 flex-col px-8 py-10 text-center">
+                <p className="flex items-baseline justify-center gap-2">
+                  <span className="text-5xl font-semibold tracking-tight text-stone-900">
+                    $7.99
+                  </span>
+                  <span className="text-stone-500">per book</span>
+                </p>
+                <p className="mt-2 text-xs text-stone-500">
+                  Unlocked after you chat &amp; review your cast portraits
+                </p>
+                <ul className="mx-auto mt-8 flex-1 space-y-3 text-left">
+                  {EBOOK_INCLUDED.map((item) => (
+                    <li
+                      key={item}
+                      className="flex gap-3 text-sm text-stone-700"
+                    >
+                      <Check />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Link
+                  href="/create"
+                  className="mt-9 block rounded-full border border-stone-300 bg-white px-8 py-4 text-base font-medium text-stone-900 transition-colors hover:border-stone-400 hover:bg-stone-50"
+                >
+                  Start your book for free
+                </Link>
+              </div>
             </div>
-            <div className="px-8 py-10 text-center">
-              <p className="flex items-baseline justify-center gap-2">
-                <span className="text-5xl font-semibold tracking-tight text-stone-900">
-                  $49.99
-                </span>
-                <span className="text-stone-500">per book</span>
-              </p>
-              <ul className="mx-auto mt-8 space-y-3 text-left">
-                {INCLUDED.map((item) => (
-                  <li key={item} className="flex gap-3 text-sm text-stone-700">
-                    <Check />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-              <Link
-                href="/create"
-                className="mt-9 block rounded-full bg-brand-600 px-8 py-4 text-base font-medium text-white transition-colors hover:bg-brand-700"
-              >
-                Start your book
-              </Link>
-              <p className="mt-4 text-xs text-stone-500">
-                You only pay when you order the print.
-              </p>
+
+            {/* Printed Hardcover */}
+            <div className="flex flex-col overflow-hidden rounded-[2rem] border border-brand-200 bg-white shadow-xl shadow-stone-900/5">
+              <div className="bg-brand-600 px-8 py-5 text-center">
+                <p className="text-xs font-medium uppercase tracking-[0.2em] text-brand-100">
+                  Step 2 · Printed Hardcover (Optional)
+                </p>
+              </div>
+              <div className="flex flex-1 flex-col px-8 py-10 text-center">
+                <p className="flex items-baseline justify-center gap-2">
+                  <span className="text-5xl font-semibold tracking-tight text-stone-900">
+                    $42.00
+                  </span>
+                  <span className="text-stone-500">after credit</span>
+                </p>
+                <p className="mt-2 text-xs text-stone-500">
+                  $49.99 total ($7.99 eBook fee credited automatically)
+                </p>
+                <ul className="mx-auto mt-8 flex-1 space-y-3 text-left">
+                  {HARDCOVER_INCLUDED.map((item) => (
+                    <li
+                      key={item}
+                      className="flex gap-3 text-sm text-stone-700"
+                    >
+                      <Check />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Link
+                  href="/create"
+                  className="mt-9 block rounded-full bg-brand-600 px-8 py-4 text-base font-medium text-white transition-colors hover:bg-brand-700"
+                >
+                  Create your storybook
+                </Link>
+              </div>
             </div>
           </div>
         </section>

@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { createPaymentIntent, STORYBOOK_PRICE_CENTS } from "@/lib/stripe";
+import { createPaymentIntent, getHardcoverPriceCents } from "@/lib/stripe";
 import { z } from "zod";
 
 const CreateOrderSchema = z.object({
@@ -21,13 +21,19 @@ const CreateOrderSchema = z.object({
 
 export async function POST(req: NextRequest) {
   const supabase = await createSupabaseServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await req.json();
   const parsed = CreateOrderSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    return NextResponse.json(
+      { error: parsed.error.flatten() },
+      { status: 400 },
+    );
   }
 
   const { projectId, email, shippingAddress } = parsed.data;
@@ -35,14 +41,18 @@ export async function POST(req: NextRequest) {
   // Verify project is ready
   const { data: project } = await supabase
     .from("projects")
-    .select("id, status")
+    .select("id, status, ebook_paid_cents")
     .eq("id", projectId)
     .eq("user_id", user.id)
     .single();
 
-  if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+  if (!project)
+    return NextResponse.json({ error: "Project not found" }, { status: 404 });
   if (project.status !== "ready") {
-    return NextResponse.json({ error: "Storybook is not ready yet" }, { status: 409 });
+    return NextResponse.json(
+      { error: "Storybook is not ready yet" },
+      { status: 409 },
+    );
   }
 
   // Get storybook
@@ -53,7 +63,8 @@ export async function POST(req: NextRequest) {
     .eq("status", "ready")
     .single();
 
-  if (!storybook) return NextResponse.json({ error: "Storybook not found" }, { status: 404 });
+  if (!storybook)
+    return NextResponse.json({ error: "Storybook not found" }, { status: 404 });
 
   // Block duplicate paid orders for the same project
   const { data: existingOrder } = await supabase
@@ -65,8 +76,13 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (existingOrder) {
-    return NextResponse.json({ error: "This storybook has already been ordered." }, { status: 409 });
+    return NextResponse.json(
+      { error: "This storybook has already been ordered." },
+      { status: 409 },
+    );
   }
+
+  const amountCents = getHardcoverPriceCents(project.ebook_paid_cents);
 
   // Create order record
   const { data: order } = await supabase
@@ -78,15 +94,19 @@ export async function POST(req: NextRequest) {
       contact_email: email,
       status: "pending",
       shipping_address: shippingAddress,
-      amount_cents: STORYBOOK_PRICE_CENTS,
+      amount_cents: amountCents,
     })
     .select()
     .single();
 
-  if (!order) return NextResponse.json({ error: "Failed to create order" }, { status: 500 });
+  if (!order)
+    return NextResponse.json(
+      { error: "Failed to create order" },
+      { status: 500 },
+    );
 
   // Create Stripe payment intent
-  const paymentIntent = await createPaymentIntent(order.id);
+  const paymentIntent = await createPaymentIntent(order.id, amountCents);
 
   await supabase
     .from("orders")
@@ -96,6 +116,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     orderId: order.id,
     clientSecret: paymentIntent.client_secret,
-    amountCents: STORYBOOK_PRICE_CENTS,
+    amountCents,
   });
 }

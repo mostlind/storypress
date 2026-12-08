@@ -5,15 +5,21 @@ import GeneratingView from "@/components/GeneratingView";
 import RegenerateButton from "@/components/RegenerateButton";
 import StorybookBeats from "@/components/StorybookBeats";
 import BookCoverEditor from "@/components/BookCoverEditor";
+import LockedStorybookPreview from "@/components/LockedStorybookPreview";
+import CheckoutConfirmHandler from "@/components/CheckoutConfirmHandler";
 import { DEFAULT_SPINE_COLOR } from "@/lib/pdf";
+import { formatPrice, getHardcoverPriceCents } from "@/lib/stripe";
 import type { StoryBeat } from "@/types";
 
 export default async function ProjectPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ checkout?: string; session_id?: string }>;
 }) {
   const { id } = await params;
+  const { checkout, session_id: sessionId } = await searchParams;
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -28,6 +34,55 @@ export default async function ProjectPage({
     .single();
 
   if (!project) notFound();
+
+  // Confirm Stripe Checkout immediately on return (also handled idempotently by webhook)
+  if (checkout === "success" && sessionId && !project.ebook_unlocked) {
+    return (
+      <CheckoutConfirmHandler projectId={project.id} sessionId={sessionId} />
+    );
+  }
+
+  // Locked preview: show blurred storybook + $7.99 unlock modal before generating illustrations
+  if (!project.ebook_unlocked && project.status === "draft") {
+    const { data: characterRows } = await supabase
+      .from("characters")
+      .select("name, portrait_path")
+      .eq("project_id", project.id)
+      .order("display_order");
+
+    const portraitPaths = (characterRows ?? [])
+      .map((c) => c.portrait_path)
+      .filter(Boolean) as string[];
+
+    const portraitUrlMap = new Map<string, string>();
+    if (portraitPaths.length) {
+      const { data: signedPortraits } = await supabase.storage
+        .from("portraits")
+        .createSignedUrls(portraitPaths, 3600);
+      signedPortraits?.forEach((entry, i) => {
+        if (entry.signedUrl) {
+          portraitUrlMap.set(portraitPaths[i], entry.signedUrl);
+        }
+      });
+    }
+
+    const characters = (characterRows ?? []).map((c) => ({
+      name: c.name,
+      portraitUrl: c.portrait_path
+        ? (portraitUrlMap.get(c.portrait_path) ?? null)
+        : null,
+    }));
+
+    return (
+      <LockedStorybookPreview
+        projectId={project.id}
+        projectTitle={project.title}
+        initialEmail={project.contact_email ?? user.email ?? ""}
+        characters={characters}
+        checkoutCancelled={checkout === "cancelled"}
+      />
+    );
+  }
 
   if (
     project.status === "generating" ||
@@ -132,10 +187,26 @@ export default async function ProjectPage({
         <div className="border-t border-gray-200 mt-12 pt-10">
           <h2 className="text-2xl font-bold mb-2">Order your printed book</h2>
           <p className="text-gray-500 mb-6">
-            We'll print and ship a hardcover book directly to you — $49.99
-            including shipping.
+            {project.ebook_paid_cents > 0 ? (
+              <>
+                We&apos;ll print and ship a hardcover book directly to you —{" "}
+                <strong className="font-semibold text-gray-800">
+                  {formatPrice(
+                    getHardcoverPriceCents(project.ebook_paid_cents),
+                  )}
+                </strong>{" "}
+                including shipping (your {formatPrice(project.ebook_paid_cents)}{" "}
+                eBook fee is credited toward the $49.99 hardcover).
+              </>
+            ) : (
+              "We'll print and ship a hardcover book directly to you — $49.99 including shipping."
+            )}
           </p>
-          <OrderForm projectId={project.id} />
+          <OrderForm
+            projectId={project.id}
+            ebookPaidCents={project.ebook_paid_cents ?? 0}
+            initialEmail={project.contact_email ?? user.email ?? ""}
+          />
         </div>
       )}
     </main>

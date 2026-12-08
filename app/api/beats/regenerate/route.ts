@@ -22,12 +22,30 @@ export async function POST(req: NextRequest) {
 
   const { data: project } = await supabase
     .from("projects")
-    .select("id")
+    .select("id, ebook_unlocked, regeneration_count, regeneration_limit")
     .eq("id", projectId)
     .eq("user_id", user.id)
     .single();
   if (!project)
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  if (!project.ebook_unlocked) {
+    return NextResponse.json(
+      { error: "Unlock your Digital Storybook to regenerate illustrations." },
+      { status: 402 },
+    );
+  }
+
+  const regenCount = project.regeneration_count ?? 0;
+  const regenLimit = project.regeneration_limit ?? 15;
+  if (regenCount >= regenLimit) {
+    return NextResponse.json(
+      {
+        error: `You've used all ${regenLimit} illustration regenerations included with this book.`,
+      },
+      { status: 429 },
+    );
+  }
 
   const { data: storybook } = await supabase
     .from("storybooks")
@@ -130,6 +148,11 @@ export async function POST(req: NextRequest) {
     .from("storybooks")
     .update({ beats: updatedBeats })
     .eq("id", storybook.id);
+
+  await supabase
+    .from("projects")
+    .update({ regeneration_count: regenCount + 1 })
+    .eq("id", projectId);
 
   const { data: signedData } = await supabase.storage
     .from("storybooks")

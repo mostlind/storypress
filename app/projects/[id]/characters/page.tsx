@@ -227,7 +227,7 @@ export default function CharactersPage() {
     await requestPortraitFor(saved);
   }
 
-  async function handleGenerate() {
+  async function handleContinue() {
     setGenerating(true);
     setError(null);
     try {
@@ -238,13 +238,23 @@ export default function CharactersPage() {
         }
       }
 
-      const res = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Failed to start generation");
+      // Check if the eBook is already unlocked; if so, start generation right away.
+      // Otherwise go to /projects/[id] where the locked preview + $7.99 unlock modal appear.
+      const projRes = await fetch(`/api/projects/${projectId}`);
+      const projData = projRes.ok ? await projRes.json() : null;
+
+      if (projData?.project?.ebook_unlocked) {
+        const res = await fetch("/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectId }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error ?? "Failed to start generation");
+        }
+      }
+
       router.push(`/projects/${projectId}`);
     } catch (err: any) {
       setError(err.message);
@@ -379,13 +389,7 @@ export default function CharactersPage() {
       <div className="flex items-center justify-between">
         <button
           type="button"
-          onClick={() => {
-            fetch("/api/generate", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ projectId }),
-            }).then(() => router.push(`/projects/${projectId}`));
-          }}
+          onClick={() => router.push(`/projects/${projectId}`)}
           className="text-sm text-gray-400 hover:text-gray-600"
         >
           Skip character setup
@@ -393,15 +397,15 @@ export default function CharactersPage() {
 
         <button
           type="button"
-          onClick={handleGenerate}
+          onClick={handleContinue}
           disabled={generating || anyPortraitGenerating}
           className="bg-brand-600 text-white px-6 py-2.5 rounded-xl text-sm font-medium hover:bg-brand-700 disabled:opacity-50 transition-colors"
         >
           {generating
-            ? "Starting..."
+            ? "Continuing..."
             : anyPortraitGenerating
               ? "Painting portraits..."
-              : "Generate my storybook →"}
+              : "Continue to your storybook →"}
         </button>
       </div>
     </main>

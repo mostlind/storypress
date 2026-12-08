@@ -16,7 +16,9 @@ export async function GET(
 
   const { data: project } = await supabase
     .from("projects")
-    .select("id, title, status")
+    .select(
+      "id, title, status, ebook_unlocked, ebook_paid_cents, regeneration_count, regeneration_limit",
+    )
     .eq("id", id)
     .eq("user_id", user.id)
     .single();

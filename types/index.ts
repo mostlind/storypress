@@ -22,6 +22,13 @@ export interface Project {
   title: string;
   description: string;
   status: ProjectStatus;
+  ebook_unlocked?: boolean;
+  ebook_paid_cents?: number;
+  ebook_stripe_payment_intent_id?: string | null;
+  ebook_stripe_session_id?: string | null;
+  contact_email?: string | null;
+  regeneration_count?: number;
+  regeneration_limit?: number;
   created_at: string;
   updated_at: string;
 }

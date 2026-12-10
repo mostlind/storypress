@@ -79,7 +79,7 @@ export default function OrderForm({
           clientSecret,
           appearance: {
             theme: "stripe",
-            variables: { colorPrimary: "#9333ea" },
+            variables: { colorPrimary: "#40653a" },
           },
         }}
       >
@@ -147,7 +147,7 @@ export default function OrderForm({
       <button
         type="submit"
         disabled={loading}
-        className="w-full bg-brand-600 text-white py-3 rounded-lg font-medium hover:bg-brand-700 disabled:opacity-50"
+        className="w-full bg-cta text-white py-3 rounded-lg font-medium hover:bg-cta-hover disabled:opacity-50"
       >
         {loading ? "Processing..." : `Continue to payment — ${priceLabel}`}
       </button>
@@ -259,7 +259,7 @@ function PaymentForm({
               />
               <button
                 type="submit"
-                className="w-full bg-brand-600 text-white py-2.5 rounded-lg text-sm font-medium hover:bg-brand-700"
+                className="w-full bg-cta text-white py-2.5 rounded-lg text-sm font-medium hover:bg-cta-hover"
               >
                 Save my account
               </button>
@@ -285,7 +285,7 @@ function PaymentForm({
       <button
         type="submit"
         disabled={loading || !stripe}
-        className="w-full bg-brand-600 text-white py-3 rounded-lg font-medium hover:bg-brand-700 disabled:opacity-50"
+        className="w-full bg-cta text-white py-3 rounded-lg font-medium hover:bg-cta-hover disabled:opacity-50"
       >
         {loading ? "Processing..." : `Pay ${formatPrice(amountCents)}`}
       </button>

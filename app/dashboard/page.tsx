@@ -20,7 +20,7 @@ export default async function DashboardPage() {
         <h1 className="text-3xl font-bold">Your Storybooks</h1>
         <Link
           href="/create"
-          className="bg-brand-600 text-white px-5 py-2.5 rounded-lg hover:bg-brand-700 text-sm font-medium"
+          className="bg-cta text-white px-5 py-2.5 rounded-lg hover:bg-cta-hover text-sm font-medium"
         >
           New storybook
         </Link>
@@ -43,7 +43,7 @@ export default async function DashboardPage() {
             >
               <div className="flex items-start justify-between">
                 <div>
-                  <h2 className="font-semibold text-gray-900">{project.title}</h2>
+                  <h2 className="font-semibold text-ink">{project.title}</h2>
                   <p className="text-sm text-gray-500 mt-1 line-clamp-2">{project.description}</p>
                 </div>
                 <StatusBadge status={project.status} />

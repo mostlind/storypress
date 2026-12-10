@@ -119,7 +119,7 @@ export default function StorybookBeats({
                     }}
                     rows={6}
                     autoFocus
-                    className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm leading-relaxed text-gray-800 resize-none focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    className="w-full rounded-lg border border-stone-300 bg-paper px-3 py-2 text-sm leading-relaxed text-gray-800 resize-none focus:outline-none focus:ring-2 focus:ring-brand-500"
                   />
                   <div className="flex items-center justify-end gap-2">
                     <button
@@ -134,7 +134,7 @@ export default function StorybookBeats({
                       type="button"
                       onClick={() => handleSaveText(i)}
                       disabled={savingText || !draftText.trim()}
-                      className="bg-brand-600 text-white text-xs font-medium px-3.5 py-1.5 rounded-lg hover:bg-brand-700 disabled:opacity-40 transition-colors"
+                      className="bg-cta text-white text-xs font-medium px-3.5 py-1.5 rounded-lg hover:bg-cta-hover disabled:opacity-40 transition-colors"
                     >
                       {savingText ? "Saving..." : "Save"}
                     </button>
@@ -216,7 +216,7 @@ export default function StorybookBeats({
                 <button
                   onClick={() => handleRegenerate(i)}
                   disabled={!corrections[i]?.trim()}
-                  className="bg-brand-600 text-white text-sm px-4 py-2 rounded-xl hover:bg-brand-700 disabled:opacity-40 transition-colors"
+                  className="bg-cta text-white text-sm px-4 py-2 rounded-xl hover:bg-cta-hover disabled:opacity-40 transition-colors"
                 >
                   Regenerate
                 </button>

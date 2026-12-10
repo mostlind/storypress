@@ -280,7 +280,7 @@ export default function CharactersPage() {
   return (
     <main className="max-w-2xl mx-auto px-6 py-12">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900 mb-2">
+        <h1 className="text-2xl font-bold text-ink mb-2">
           Who's in your story?
         </h1>
         <p className="text-gray-500 text-sm leading-relaxed">
@@ -399,7 +399,7 @@ export default function CharactersPage() {
           type="button"
           onClick={handleContinue}
           disabled={generating || anyPortraitGenerating}
-          className="bg-brand-600 text-white px-6 py-2.5 rounded-xl text-sm font-medium hover:bg-brand-700 disabled:opacity-50 transition-colors"
+          className="bg-cta text-white px-6 py-2.5 rounded-xl text-sm font-medium hover:bg-cta-hover disabled:opacity-50 transition-colors"
         >
           {generating
             ? "Continuing..."

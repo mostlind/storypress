@@ -153,7 +153,7 @@ export default function BookCoverEditor({
   const blurbDirty = backBlurb.trim() !== savedBlurb.trim();
 
   return (
-    <section className="mb-10 rounded-2xl border border-gray-200 bg-white overflow-hidden">
+    <section className="mb-10 rounded-2xl border border-gray-200 bg-paper overflow-hidden">
       {/* Header & Title Editor */}
       <div className="p-6 border-b border-gray-100 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -161,7 +161,7 @@ export default function BookCoverEditor({
             <p className="text-xs font-medium uppercase tracking-widest text-brand-600">
               Hardcover wrap
             </p>
-            <h2 className="text-lg font-semibold text-gray-900">
+            <h2 className="text-lg font-semibold text-ink">
               Title, cover, back &amp; spine
             </h2>
           </div>
@@ -171,7 +171,7 @@ export default function BookCoverEditor({
               type="button"
               onClick={() => handleGenerateCover("both")}
               disabled={isBusy}
-              className="bg-brand-600 text-white text-sm font-medium px-4 py-2 rounded-xl hover:bg-brand-700 disabled:opacity-50 transition-colors"
+              className="bg-cta text-white text-sm font-medium px-4 py-2 rounded-xl hover:bg-cta-hover disabled:opacity-50 transition-colors"
             >
               {generatingTarget === "both"
                 ? "Painting cover & back..."
@@ -215,14 +215,14 @@ export default function BookCoverEditor({
                 if (titleDirty) void saveMeta({ title: title.trim() });
               }}
               placeholder="Enter your book title..."
-              className="flex-1 border border-gray-200 rounded-xl px-3.5 py-2 text-sm font-medium text-gray-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              className="flex-1 border border-gray-200 rounded-xl px-3.5 py-2 text-sm font-medium text-ink focus:outline-none focus:ring-2 focus:ring-brand-500"
             />
             {titleDirty && (
               <button
                 type="button"
                 onClick={() => saveMeta({ title: title.trim() })}
                 disabled={savingMeta}
-                className="bg-brand-600 text-white text-xs font-medium px-4 py-2 rounded-xl hover:bg-brand-700 disabled:opacity-50"
+                className="bg-cta text-white text-xs font-medium px-4 py-2 rounded-xl hover:bg-cta-hover disabled:opacity-50"
               >
                 Save
               </button>
@@ -351,7 +351,7 @@ export default function BookCoverEditor({
               {/* Title plaque overlay */}
               <div className="absolute top-5 inset-x-4 flex justify-center pointer-events-none">
                 <div className="bg-[#faf6ee]/90 px-4 py-2.5 rounded shadow-sm text-center max-w-[90%]">
-                  <p className="font-serif italic text-sm sm:text-lg leading-snug text-stone-900">
+                  <p className="font-serif italic text-sm sm:text-lg leading-snug text-ink">
                     {title.trim() || "My Storybook"}
                   </p>
                 </div>
@@ -412,7 +412,7 @@ export default function BookCoverEditor({
             <button
               type="button"
               onClick={() => handleGenerateCover(fixingTarget, correction)}
-              className="bg-brand-600 text-white text-sm px-4 py-2 rounded-xl hover:bg-brand-700 transition-colors"
+              className="bg-cta text-white text-sm px-4 py-2 rounded-xl hover:bg-cta-hover transition-colors"
             >
               {fixingTarget === "front"
                 ? coverUrl

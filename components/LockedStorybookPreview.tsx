@@ -134,7 +134,7 @@ export default function LockedStorybookPreview({
       >
         <div className="mb-8 flex items-start justify-between">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900 mb-1 blur-[3px]">
+            <h1 className="text-3xl font-bold text-ink mb-1 blur-[3px]">
               {projectTitle || "Your Storybook"}
             </h1>
             <p className="text-gray-500">
@@ -149,7 +149,7 @@ export default function LockedStorybookPreview({
             {characters.slice(0, 5).map((c, idx) => (
               <div
                 key={idx}
-                className="flex items-center gap-2 rounded-full border border-gray-200 bg-white pr-3 p-1 shadow-sm"
+                className="flex items-center gap-2 rounded-full border border-gray-200 bg-paper pr-3 p-1 shadow-sm"
               >
                 <div className="relative w-8 h-8 rounded-full overflow-hidden bg-gray-100">
                   {c.portraitUrl ? (
@@ -177,7 +177,7 @@ export default function LockedStorybookPreview({
           {PLACEHOLDER_SPREADS.map((spread) => (
             <div
               key={spread.page}
-              className="rounded-xl overflow-hidden border border-gray-200 bg-white"
+              className="rounded-xl overflow-hidden border border-gray-200 bg-paper"
             >
               <div className="grid grid-cols-2 aspect-[2/1]">
                 {/* Left: blurred text page */}
@@ -201,7 +201,7 @@ export default function LockedStorybookPreview({
                   <div
                     className={`absolute -inset-6 bg-gradient-to-br ${spread.gradient} blur-2xl opacity-90`}
                   />
-                  <div className="absolute inset-8 rounded-full bg-white/30 blur-3xl" />
+                  <div className="absolute inset-8 rounded-full bg-paper/30 blur-3xl" />
                   <div className="absolute bottom-6 left-8 right-8 h-16 rounded-full bg-stone-900/15 blur-2xl" />
                 </div>
               </div>
@@ -211,8 +211,8 @@ export default function LockedStorybookPreview({
       </main>
 
       {/* Frosted Unlock Modal */}
-      <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-white/55 backdrop-blur-[4px] overflow-y-auto">
-        <div className="w-full max-w-md rounded-3xl border border-stone-200 bg-white shadow-2xl shadow-stone-900/15 overflow-hidden my-auto">
+      <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-paper/55 backdrop-blur-[4px] overflow-y-auto">
+        <div className="w-full max-w-md rounded-3xl border border-stone-200 bg-paper shadow-2xl shadow-stone-900/15 overflow-hidden my-auto">
           {/* Top accent bar */}
           <div className="bg-brand-600 px-6 py-4 text-white flex items-center justify-between">
             <div>
@@ -241,7 +241,7 @@ export default function LockedStorybookPreview({
                 <div className="flex items-center justify-between rounded-xl bg-[#faf8f5] border border-stone-200/80 px-3.5 py-2.5 text-xs">
                   <span className="text-stone-600 truncate">
                     Receipt to{" "}
-                    <strong className="font-medium text-stone-900">
+                    <strong className="font-medium text-ink">
                       {email}
                     </strong>
                   </span>
@@ -264,7 +264,7 @@ export default function LockedStorybookPreview({
                     clientSecret,
                     appearance: {
                       theme: "stripe",
-                      variables: { colorPrimary: "#9333ea" },
+                      variables: { colorPrimary: "#40653a" },
                     },
                   }}
                 >
@@ -328,7 +328,7 @@ export default function LockedStorybookPreview({
                   <li className="flex items-start gap-2.5">
                     <CheckIcon />
                     <span>
-                      <strong className="font-semibold text-stone-900">
+                      <strong className="font-semibold text-ink">
                         $7.99 credited toward a hardcover
                       </strong>{" "}
                       ($42.00 instead of $49.99 when you order print)
@@ -350,7 +350,7 @@ export default function LockedStorybookPreview({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-500"
                     />
                   </div>
 
@@ -359,7 +359,7 @@ export default function LockedStorybookPreview({
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full rounded-xl bg-brand-600 hover:bg-brand-700 text-white py-3 text-sm font-semibold shadow-md shadow-brand-600/20 disabled:opacity-50 transition-colors"
+                    className="w-full rounded-xl bg-cta hover:bg-cta-hover text-white py-3 text-sm font-semibold shadow-md shadow-cta/30 disabled:opacity-50 transition-colors"
                   >
                     {loading
                       ? "Loading payment..."
@@ -448,7 +448,7 @@ function EmbeddedUnlockPaymentForm({
       <button
         type="submit"
         disabled={submitting || !stripe}
-        className="w-full rounded-xl bg-brand-600 hover:bg-brand-700 text-white py-3 text-sm font-semibold shadow-md shadow-brand-600/20 disabled:opacity-50 transition-colors"
+        className="w-full rounded-xl bg-cta hover:bg-cta-hover text-white py-3 text-sm font-semibold shadow-md shadow-cta/30 disabled:opacity-50 transition-colors"
       >
         {submitting ? "Unlocking your storybook..." : "Pay $7.99 & generate"}
       </button>

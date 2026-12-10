@@ -23,7 +23,7 @@ export default function RegenerateButton({ projectId }: { projectId: string }) {
       <button
         onClick={handleClick}
         disabled={loading}
-        className="bg-brand-600 text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-brand-700 disabled:opacity-50"
+        className="bg-cta text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-cta-hover disabled:opacity-50"
       >
         {loading ? "Starting..." : "Generate storybook"}
       </button>

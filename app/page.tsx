@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import type { Metadata } from "next";
 
@@ -118,38 +119,42 @@ const HARDCOVER_INCLUDED = [
 
 export default function LandingPage() {
   return (
-    <div className="bg-[#fdfaf6] text-stone-800">
+    <div className="bg-cream text-ink">
       {/* Nav */}
-      <header className="sticky top-0 z-50 border-b border-stone-200/70 bg-[#fdfaf6]/85 backdrop-blur">
+      <header className="sticky top-0 z-50 border-b border-stone-200/70 bg-cream/85 backdrop-blur">
         <nav className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-4">
-          <Link href="/" className="flex items-center gap-2">
-            <Bookmark />
-            <span className="text-xl font-semibold tracking-tight text-stone-900">
-              Fablebound
-            </span>
+          <Link href="/" className="flex items-center">
+            <Image
+              src="/fablebound-wordmark-lowercase.png"
+              alt="Fablebound"
+              width={167}
+              height={36}
+              priority
+              className="h-9 w-auto"
+            />
           </Link>
           <div className="hidden items-center gap-8 md:flex">
             <a
               href="#how"
-              className="text-sm text-stone-600 hover:text-stone-900"
+              className="text-sm text-stone-600 hover:text-ink"
             >
               How it works
             </a>
             <a
               href="#craft"
-              className="text-sm text-stone-600 hover:text-stone-900"
+              className="text-sm text-stone-600 hover:text-ink"
             >
               The craft
             </a>
             <a
               href="#pricing"
-              className="text-sm text-stone-600 hover:text-stone-900"
+              className="text-sm text-stone-600 hover:text-ink"
             >
               Pricing
             </a>
             <a
               href="#faq"
-              className="text-sm text-stone-600 hover:text-stone-900"
+              className="text-sm text-stone-600 hover:text-ink"
             >
               FAQ
             </a>
@@ -157,13 +162,13 @@ export default function LandingPage() {
           <div className="flex items-center gap-3">
             <Link
               href="/login"
-              className="text-sm text-stone-600 hover:text-stone-900"
+              className="text-sm text-stone-600 hover:text-ink"
             >
               Sign in
             </Link>
             <Link
               href="/create"
-              className="rounded-full bg-brand-600 px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-700"
+              className="rounded-full bg-cta px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-cta-hover"
             >
               Start a book
             </Link>
@@ -176,14 +181,14 @@ export default function LandingPage() {
         <section className="relative overflow-hidden">
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(60rem_40rem_at_70%_-10%,#fae8ff,transparent),radial-gradient(40rem_30rem_at_5%_10%,#fde9c9,transparent)]"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(60rem_40rem_at_70%_-10%,#e9eee8,transparent),radial-gradient(40rem_30rem_at_5%_10%,#fde9c9,transparent)]"
           />
           <div className="relative mx-auto grid w-full max-w-6xl items-center gap-16 px-6 py-20 md:py-28 lg:grid-cols-[1.05fr_0.95fr]">
             <div>
-              <span className="inline-flex items-center gap-2 rounded-full border border-brand-100 bg-white/70 px-4 py-1.5 text-xs font-medium uppercase tracking-widest text-brand-700">
+              <span className="inline-flex items-center gap-2 rounded-full border border-brand-100 bg-paper/70 px-4 py-1.5 text-xs font-medium uppercase tracking-widest text-brand-700">
                 Printed &amp; shipped to your door
               </span>
-              <h1 className="mt-6 text-5xl font-semibold leading-[1.05] tracking-tight text-stone-900 md:text-6xl">
+              <h1 className="mt-6 text-5xl font-semibold leading-[1.05] tracking-tight text-ink md:text-6xl">
                 Your memories,
                 <br />
                 <span className="text-brand-600">bound into a storybook.</span>
@@ -196,13 +201,13 @@ export default function LandingPage() {
               <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <Link
                   href="/create"
-                  className="rounded-full bg-brand-600 px-8 py-4 text-center text-base font-medium text-white shadow-lg shadow-brand-600/20 transition-colors hover:bg-brand-700"
+                  className="rounded-full bg-cta px-8 py-4 text-center text-base font-medium text-white shadow-lg shadow-cta/30 transition-colors hover:bg-cta-hover"
                 >
                   Create your storybook
                 </Link>
                 <a
                   href="#how"
-                  className="rounded-full border border-stone-300 bg-white/70 px-8 py-4 text-center text-base font-medium text-stone-700 transition-colors hover:border-stone-400"
+                  className="rounded-full border border-stone-300 bg-paper/70 px-8 py-4 text-center text-base font-medium text-stone-700 transition-colors hover:border-stone-400"
                 >
                   See how it works
                 </a>
@@ -222,7 +227,7 @@ export default function LandingPage() {
         </section>
 
         {/* Occasions */}
-        <section className="border-y border-stone-200/70 bg-white/60">
+        <section className="border-y border-stone-200/70 bg-paper/60">
           <div className="mx-auto w-full max-w-6xl px-6 py-10">
             <p className="text-center text-xs font-medium uppercase tracking-[0.2em] text-stone-400">
               Stories worth binding
@@ -231,7 +236,7 @@ export default function LandingPage() {
               {OCCASIONS.map((occasion) => (
                 <li
                   key={occasion}
-                  className="rounded-full border border-stone-200 bg-[#fdfaf6] px-4 py-2 text-sm text-stone-600"
+                  className="rounded-full border border-stone-200 bg-cream px-4 py-2 text-sm text-stone-600"
                 >
                   {occasion}
                 </li>
@@ -254,12 +259,12 @@ export default function LandingPage() {
             {STEPS.map(({ step, title, desc }) => (
               <li
                 key={step}
-                className="rounded-3xl border border-stone-200 bg-white p-7 shadow-sm"
+                className="rounded-3xl border border-stone-200 bg-paper p-7 shadow-sm"
               >
                 <span className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-50 text-lg font-semibold text-brand-700">
                   {step}
                 </span>
-                <h3 className="mt-5 text-lg font-semibold text-stone-900">
+                <h3 className="mt-5 text-lg font-semibold text-ink">
                   {title}
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-stone-600">
@@ -273,7 +278,7 @@ export default function LandingPage() {
         {/* The craft */}
         <section
           id="craft"
-          className="scroll-mt-24 border-y border-stone-200/70 bg-white"
+          className="scroll-mt-24 border-y border-stone-200/70 bg-paper"
         >
           <div className="mx-auto w-full max-w-6xl px-6 py-24">
             <SectionHeading
@@ -285,9 +290,9 @@ export default function LandingPage() {
               {FEATURES.map(({ title, desc }) => (
                 <div
                   key={title}
-                  className="rounded-3xl border border-stone-200 bg-[#fdfaf6] p-7"
+                  className="rounded-3xl border border-stone-200 bg-cream p-7"
                 >
-                  <h3 className="text-base font-semibold text-stone-900">
+                  <h3 className="text-base font-semibold text-ink">
                     {title}
                   </h3>
                   <p className="mt-3 text-sm leading-relaxed text-stone-600">
@@ -311,7 +316,7 @@ export default function LandingPage() {
           />
           <div className="mx-auto mt-14 grid max-w-4xl grid-cols-1 gap-6 md:grid-cols-2">
             {/* Digital Storybook */}
-            <div className="flex flex-col overflow-hidden rounded-[2rem] border border-stone-200 bg-white shadow-lg shadow-stone-900/5">
+            <div className="flex flex-col overflow-hidden rounded-[2rem] border border-stone-200 bg-paper shadow-lg shadow-stone-900/5">
               <div className="bg-stone-900 px-8 py-5 text-center">
                 <p className="text-xs font-medium uppercase tracking-[0.2em] text-stone-300">
                   Step 1 · Digital Storybook (eBook)
@@ -319,7 +324,7 @@ export default function LandingPage() {
               </div>
               <div className="flex flex-1 flex-col px-8 py-10 text-center">
                 <p className="flex items-baseline justify-center gap-2">
-                  <span className="text-5xl font-semibold tracking-tight text-stone-900">
+                  <span className="text-5xl font-semibold tracking-tight text-ink">
                     $7.99
                   </span>
                   <span className="text-stone-500">per book</span>
@@ -340,7 +345,7 @@ export default function LandingPage() {
                 </ul>
                 <Link
                   href="/create"
-                  className="mt-9 block rounded-full border border-stone-300 bg-white px-8 py-4 text-base font-medium text-stone-900 transition-colors hover:border-stone-400 hover:bg-stone-50"
+                  className="mt-9 block rounded-full border border-stone-300 bg-paper px-8 py-4 text-base font-medium text-ink transition-colors hover:border-stone-400 hover:bg-stone-50"
                 >
                   Start your book for free
                 </Link>
@@ -348,7 +353,7 @@ export default function LandingPage() {
             </div>
 
             {/* Printed Hardcover */}
-            <div className="flex flex-col overflow-hidden rounded-[2rem] border border-brand-200 bg-white shadow-xl shadow-stone-900/5">
+            <div className="flex flex-col overflow-hidden rounded-[2rem] border border-brand-200 bg-paper shadow-xl shadow-stone-900/5">
               <div className="bg-brand-600 px-8 py-5 text-center">
                 <p className="text-xs font-medium uppercase tracking-[0.2em] text-brand-100">
                   Step 2 · Printed Hardcover (Optional)
@@ -356,7 +361,7 @@ export default function LandingPage() {
               </div>
               <div className="flex flex-1 flex-col px-8 py-10 text-center">
                 <p className="flex items-baseline justify-center gap-2">
-                  <span className="text-5xl font-semibold tracking-tight text-stone-900">
+                  <span className="text-5xl font-semibold tracking-tight text-ink">
                     $42.00
                   </span>
                   <span className="text-stone-500">after credit</span>
@@ -377,7 +382,7 @@ export default function LandingPage() {
                 </ul>
                 <Link
                   href="/create"
-                  className="mt-9 block rounded-full bg-brand-600 px-8 py-4 text-base font-medium text-white transition-colors hover:bg-brand-700"
+                  className="mt-9 block rounded-full bg-cta px-8 py-4 text-base font-medium text-white transition-colors hover:bg-cta-hover"
                 >
                   Create your storybook
                 </Link>
@@ -389,14 +394,14 @@ export default function LandingPage() {
         {/* FAQ */}
         <section
           id="faq"
-          className="scroll-mt-24 border-t border-stone-200/70 bg-white"
+          className="scroll-mt-24 border-t border-stone-200/70 bg-paper"
         >
           <div className="mx-auto w-full max-w-3xl px-6 py-24">
             <SectionHeading eyebrow="FAQ" title="Questions, answered" />
             <div className="mt-12 divide-y divide-stone-200 border-y border-stone-200">
               {FAQS.map(({ q, a }) => (
                 <details key={q} className="group py-5">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-6 text-base font-medium text-stone-900 [&::-webkit-details-marker]:hidden">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-6 text-base font-medium text-ink [&::-webkit-details-marker]:hidden">
                     {q}
                     <span className="shrink-0 text-xl leading-none text-stone-400 transition-transform group-open:rotate-45">
                       +
@@ -416,7 +421,7 @@ export default function LandingPage() {
           <div className="relative overflow-hidden rounded-[2.5rem] bg-stone-900 px-8 py-20 text-center">
             <div
               aria-hidden
-              className="pointer-events-none absolute inset-0 bg-[radial-gradient(40rem_25rem_at_50%_0%,rgba(168,85,247,0.35),transparent)]"
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(40rem_25rem_at_50%_0%,rgba(132,162,127,0.35),transparent)]"
             />
             <div className="relative">
               <h2 className="mx-auto max-w-2xl text-4xl font-semibold tracking-tight text-white">
@@ -428,7 +433,7 @@ export default function LandingPage() {
               </p>
               <Link
                 href="/create"
-                className="mt-10 inline-block rounded-full bg-white px-9 py-4 text-base font-medium text-stone-900 transition-colors hover:bg-stone-100"
+                className="mt-10 inline-block rounded-full bg-paper px-9 py-4 text-base font-medium text-ink transition-colors hover:bg-stone-100"
               >
                 Create your storybook
               </Link>
@@ -442,7 +447,7 @@ export default function LandingPage() {
         <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-6 px-6 py-10 sm:flex-row">
           <div className="flex items-center gap-2">
             <Bookmark />
-            <span className="font-semibold text-stone-900">Fablebound</span>
+            <span className="font-semibold text-ink">Fablebound</span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-6 text-sm text-stone-500">
             <a href="#how" className="hover:text-stone-800">
@@ -484,7 +489,7 @@ function SectionHeading({
       <p className="text-xs font-medium uppercase tracking-[0.2em] text-brand-600">
         {eyebrow}
       </p>
-      <h2 className="mt-4 text-4xl font-semibold tracking-tight text-stone-900">
+      <h2 className="mt-4 text-4xl font-semibold tracking-tight text-ink">
         {title}
       </h2>
       {subtitle ? (
@@ -520,11 +525,11 @@ function BookMockup() {
           </p>
         </div>
       </div>
-      <div className="absolute -bottom-8 -right-2 w-32 rotate-6 rounded-lg border border-stone-200 bg-white p-2 shadow-xl">
+      <div className="absolute -bottom-8 -right-2 w-32 rotate-6 rounded-lg border border-stone-200 bg-paper p-2 shadow-xl">
         <div className="aspect-square rounded bg-gradient-to-br from-[#cfe4ff] via-[#ffe6c7] to-[#f8cfe0]" />
         <p className="mt-2 text-center text-[0.65rem] text-stone-500">Page 7</p>
       </div>
-      <div className="absolute -left-4 bottom-10 w-24 -rotate-6 rounded-lg border border-stone-200 bg-white p-2 shadow-xl">
+      <div className="absolute -left-4 bottom-10 w-24 -rotate-6 rounded-lg border border-stone-200 bg-paper p-2 shadow-xl">
         <div className="aspect-square rounded bg-gradient-to-br from-[#e6d6ff] via-[#ffd9c0] to-[#cde9d8]" />
         <p className="mt-2 text-center text-[0.65rem] text-stone-500">Page 2</p>
       </div>
@@ -534,14 +539,14 @@ function BookMockup() {
 
 function Bookmark() {
   return (
-    <span
+    <Image
+      src="/fablebound-logo-olive.png"
+      alt=""
       aria-hidden
-      className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white"
-    >
-      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor">
-        <path d="M6 2.5h9a3 3 0 0 1 3 3v15.2a.8.8 0 0 1-1.25.66L12 18.1l-4.75 3.26A.8.8 0 0 1 6 20.7V2.5Z" />
-      </svg>
-    </span>
+      width={40}
+      height={32}
+      className="h-8 w-auto"
+    />
   );
 }
 

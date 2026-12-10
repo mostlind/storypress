@@ -72,7 +72,7 @@ function SignupPage() {
         <button
           type="submit"
           disabled={loading}
-          className="bg-brand-600 text-white py-3 rounded-lg font-medium hover:bg-brand-700 disabled:opacity-50"
+          className="bg-cta text-white py-3 rounded-lg font-medium hover:bg-cta-hover disabled:opacity-50"
         >
           {loading ? "Sending..." : "Send magic link"}
         </button>

@@ -261,7 +261,7 @@ function CreatePage() {
       {/* Header */}
       <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between gap-4">
         <div>
-          <h1 className="font-semibold text-gray-900">
+          <h1 className="font-semibold text-ink">
             {existingProjectId ? "Add more detail" : "Create a storybook"}
           </h1>
           <p className="text-xs text-gray-400 mt-0.5">
@@ -279,7 +279,7 @@ function CreatePage() {
             </button>
             <button
               onClick={handleRegenerate}
-              className="text-xs bg-brand-600 text-white px-3 py-1.5 rounded-lg hover:bg-brand-700"
+              className="text-xs bg-cta text-white px-3 py-1.5 rounded-lg hover:bg-cta-hover"
             >
               Regenerate
             </button>
@@ -290,12 +290,12 @@ function CreatePage() {
             <div className="relative inline-flex flex-shrink-0 group">
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute -inset-1 rounded-xl bg-gradient-to-r from-brand-500 via-fuchsia-500 to-brand-600 blur-md animate-glow-pulse group-hover:opacity-100 transition-opacity"
+                className="pointer-events-none absolute -inset-1 rounded-xl bg-gradient-to-r from-brand-500 via-brand-400 to-brand-600 blur-md animate-glow-pulse group-hover:opacity-100 transition-opacity"
               />
               <button
                 type="button"
                 onClick={() => router.push(`/projects/${projectId}/characters`)}
-                className="relative inline-flex items-center gap-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium px-3.5 py-2 shadow-sm transition-colors"
+                className="relative inline-flex items-center gap-1.5 rounded-xl bg-cta hover:bg-cta-hover text-white text-xs font-medium px-3.5 py-2 shadow-sm transition-colors"
               >
                 Generate storybook
                 <svg
@@ -365,7 +365,7 @@ function CreatePage() {
                       onClick={() =>
                         router.push(`/projects/${projectId}/characters`)
                       }
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium px-3.5 py-2 transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-cta hover:bg-cta-hover text-white text-xs font-medium px-3.5 py-2 transition-colors"
                     >
                       Yes, let&apos;s generate
                       <svg
@@ -454,7 +454,7 @@ function CreatePage() {
               uploading ||
               (!input.trim() && !pendingPhotoIds.length)
             }
-            className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full bg-brand-600 hover:bg-brand-700 text-white disabled:opacity-40 transition-colors"
+            className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full bg-cta hover:bg-cta-hover text-white disabled:opacity-40 transition-colors"
           >
             <svg
               className="w-4 h-4"

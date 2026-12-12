@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { generateBeatImage, selectBeatReferences } from "@/lib/gemini";
+import { loadCharacterReferences } from "@/lib/character-references";
 import type { StoryBeat } from "@/types";
 
 export async function POST(req: NextRequest) {
@@ -60,32 +61,10 @@ export async function POST(req: NextRequest) {
   if (!beat)
     return NextResponse.json({ error: "Beat not found" }, { status: 404 });
 
-  // Fetch characters for this project, plus any generated portraits
-  const { data: characterRows } = await supabase
-    .from("characters")
-    .select("name, description, portrait_path")
-    .eq("project_id", projectId)
-    .order("display_order");
-
-  const characterRecords = characterRows ?? [];
-  const characters = characterRecords.map(({ name, description }) => ({
-    name,
-    description,
-  }));
-
-  const portraitByIndex = new Map<number, { name: string; buffer: Buffer }>();
-  for (const [idx, character] of characterRecords.entries()) {
-    if (!character.portrait_path) continue;
-    const { data } = await supabase.storage
-      .from("portraits")
-      .download(character.portrait_path);
-    if (data) {
-      portraitByIndex.set(idx, {
-        name: character.name,
-        buffer: Buffer.from(await data.arrayBuffer()),
-      });
-    }
-  }
+  // Characters plus their likeness references (identity sheet or portrait,
+  // and real photos).
+  const { characters, references: characterReferences } =
+    await loadCharacterReferences(supabase, projectId);
 
   // Download reference photos
   const { data: photos } = await supabase
@@ -112,9 +91,9 @@ export async function POST(req: NextRequest) {
   const beatCharacters = (selection?.characterIndices ?? []).map(
     (c) => characters[c],
   );
-  const beatPortraits = (selection?.characterIndices ?? [])
-    .map((c) => portraitByIndex.get(c))
-    .filter((p): p is { name: string; buffer: Buffer } => Boolean(p));
+  const beatReferences = (selection?.characterIndices ?? []).map(
+    (c) => characterReferences[c],
+  );
   const beatPhotos = (selection?.photoIndices ?? []).map(
     (p) => photoBuffers[p],
   );
@@ -124,7 +103,7 @@ export async function POST(req: NextRequest) {
     beatIndex,
     referenceBuffers: beatPhotos,
     characters: beatCharacters,
-    characterPortraits: beatPortraits,
+    characterReferences: beatReferences,
     correction,
   });
 

@@ -3,13 +3,10 @@
 ## Done
 
 - [x] Show Generate button inline in the chat, don't immediately jump to generation
-
-## Highest priority — Character likeness & consistency
-
-- [ ] Pass real character reference photos directly into beat & cover generation alongside the painted portrait (store `reference_photo_paths` per character on `characters`)
-- [ ] Let users select from uploaded photos **and upload additional reference photos per character** on `/projects/[id]/characters` (upgrade `selectCharacterPhotos` to `medium` resolution and penalize sunglasses/obscured faces)
-- [ ] Generate a 3-view character turnaround / multi-angle reference sheet (front, 3/4, smiling) as the internal identity anchor so angled poses stop drifting
-- [ ] Strip speculative facial details (`glasses`, `beard`, etc.) from `extractCharacters` / portrait prompts when reference photos exist so the real photos are the sole source of facial truth
+- [x] Pass real character reference photos directly into beat & cover generation alongside the painted portrait (store `reference_photo_paths` per character on `characters`)
+- [x] Let users select from uploaded photos **and upload additional reference photos per character** on `/projects/[id]/characters` (upgrade `selectCharacterPhotos` to `medium` resolution and penalize sunglasses/obscured faces)
+- [x] Generate a 3-view character turnaround / multi-angle reference sheet (front, 3/4, smiling) as the internal identity anchor so angled poses stop drifting
+- [x] Strip speculative facial details (`glasses`, `beard`, etc.) from `extractCharacters` / portrait prompts when reference photos exist so the real photos are the sole source of facial truth
 
 ## Must-have before taking real payments
 

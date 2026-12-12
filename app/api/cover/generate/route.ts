@@ -8,6 +8,7 @@ import {
   suggestTitleAndCoverBriefs,
 } from "@/lib/gemini";
 import { extractSpineColor } from "@/lib/pdf";
+import { loadCharacterReferences } from "@/lib/character-references";
 import type { StoryBeat } from "@/types";
 
 export async function POST(req: NextRequest) {
@@ -73,17 +74,13 @@ export async function POST(req: NextRequest) {
 
   const beats: StoryBeat[] = storybook.beats ?? [];
 
-  const { data: characterRows } = await supabase
-    .from("characters")
-    .select("name, description, portrait_path")
-    .eq("project_id", projectId)
-    .order("display_order");
-
-  const characterRecords = characterRows ?? [];
-  const characters = characterRecords.map(({ name, description }) => ({
-    name,
-    description,
-  }));
+  // Characters plus their likeness references (identity sheet or portrait,
+  // and real photos). The back cover has no faces, so a back-only request
+  // loads just the names and descriptions the briefs need.
+  const { characters, references: characterReferences } =
+    await loadCharacterReferences(supabase, projectId, {
+      includeImages: target !== "back",
+    });
 
   let coverBrief: string = storybook.cover_brief ?? "";
   let backCoverBrief: string = storybook.back_cover_brief ?? "";
@@ -106,20 +103,6 @@ export async function POST(req: NextRequest) {
   let frontBuffer: Buffer | null = null;
 
   if (target === "front" || target === "both") {
-    const portraitByIndex = new Map<number, { name: string; buffer: Buffer }>();
-    for (const [idx, character] of characterRecords.entries()) {
-      if (!character.portrait_path) continue;
-      const { data } = await supabase.storage
-        .from("portraits")
-        .download(character.portrait_path);
-      if (data) {
-        portraitByIndex.set(idx, {
-          name: character.name,
-          buffer: Buffer.from(await data.arrayBuffer()),
-        });
-      }
-    }
-
     const { data: photos } = await supabase
       .from("photos")
       .select("storage_path")
@@ -143,9 +126,9 @@ export async function POST(req: NextRequest) {
     const coverCharacters = (selection?.characterIndices ?? []).map(
       (c) => characters[c],
     );
-    const coverPortraits = (selection?.characterIndices ?? [])
-      .map((c) => portraitByIndex.get(c))
-      .filter((p): p is { name: string; buffer: Buffer } => Boolean(p));
+    const coverReferences = (selection?.characterIndices ?? []).map(
+      (c) => characterReferences[c],
+    );
     const coverPhotos = (selection?.photoIndices ?? []).map(
       (p) => photoBuffers[p],
     );
@@ -153,7 +136,7 @@ export async function POST(req: NextRequest) {
     frontBuffer = await generateCoverImage({
       brief: coverBrief,
       characters: coverCharacters,
-      characterPortraits: coverPortraits,
+      characterReferences: coverReferences,
       referenceBuffers: coverPhotos,
       correction:
         target === "front" || target === "both" ? correction : undefined,

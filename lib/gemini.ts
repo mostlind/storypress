@@ -232,21 +232,29 @@ export async function extractCharacters({
     },
   }));
 
+  // With photos, faces come from the photos themselves (they're attached to the
+  // portrait and page prompts), so a written guess at glasses or a beard can only
+  // contradict them. Without photos, the description is all the illustrator has.
+  const appearanceGuidance =
+    photoBuffers.length > 0
+      ? `I'm also providing ${photoBuffers.length} uploaded photos from the story. Use them to work out who is who, their approximate age, and their build. For anyone who appears in the photos, do NOT describe facial features at all — no glasses, facial hair, hair color or style, eye color, or skin tone: their real photos are passed to the illustrator separately and are the only source of truth for their face, so any written facial detail risks contradicting them. For someone who appears in none of the photos, you may include facial details the transcript states explicitly, but never guess.`
+      : `Only state physical details clearly supported by the transcript — do not invent facial hair, glasses, or features you aren't sure about.`;
+
   const prompt = [
     {
-      text: `You are preparing the cast list for an illustrated personal storybook based on an interview.
-only state physical details clearly supported by the transcript or photos — do not invent facial hair, glasses, or features you aren't sure about), vibe/personality, and relationships to other characters. Never mention photo filenames like "image_0.png"
+      text: `You are preparing the cast list for an illustrated personal storybook based on an interview. Never mention photo filenames like "image_0.png".
+
 Interview transcript:
 
 ${transcript}
 
-${photoBuffers.length > 0 ? `I'm also providing ${photoBuffers.length} uploaded photos from the story so you can note accurate physical details (hair color/style, glasses, facial hair, approximate age, build, etc.).` : ""}
+${appearanceGuidance}
 
 Identify every distinct person (and any recurring pet) involved in the story who should have a consistent character portrait. Include the storyteller if they appear in the story (use their real name if mentioned, otherwise "Me"). Deduplicate people mentioned under multiple nicknames.
 
 For each character, return:
 - name: their name as used in the story
-- description: 1-3 sentences covering their visual appearance (informed by both the transcript and photos when possible), vibe/personality, and relationships to other characters.`,
+- description: 1-3 sentences covering ${photoBuffers.length > 0 ? "their approximate age and build (plus stated facial details only for people not in the photos)" : "their visual appearance"}, vibe/personality, and relationships to other characters.`,
     },
     ...photoParts,
   ];
@@ -282,13 +290,67 @@ For each character, return:
   throw lastError!;
 }
 
+// ─── Strip guessed facial details when real photos exist ─────────────────────
+
+const strippedDescriptionSchema = z.object({
+  description: z
+    .string()
+    .describe(
+      "The description with every facial-appearance detail removed, everything else kept.",
+    ),
+});
+
+// When a character has real reference photos, the photos are the only source of
+// facial truth. A description written earlier (by extraction, or typed by the
+// user) may still say "glasses" or "beard"; sent alongside the photos that wording
+// can override them, so it is removed before any portrait or page prompt.
+export async function stripFacialDetails(
+  name: string,
+  description: string,
+): Promise<string> {
+  if (!description.trim()) return description;
+
+  try {
+    const response = await getAi().models.generateContent({
+      model: MODEL,
+      contents: [
+        {
+          text: `Rewrite this character description for ${name}, removing every detail about their face or head: glasses or sunglasses, facial hair or clean-shaven, hair color/length/style, baldness, eye color, skin tone, freckles, wrinkles, smile, and similar. Keep everything else exactly as it is: name, approximate age, height and build, personality, relationships, role in the story, and typical clothing. Do not add anything new.
+
+Description:
+${description}`,
+        },
+      ],
+      config: {
+        responseMimeType: "application/json",
+        responseJsonSchema: zodToJsonSchema(strippedDescriptionSchema),
+      },
+    });
+    const { description: stripped } = strippedDescriptionSchema.parse(
+      JSON.parse(response.text!),
+    );
+    return stripped.trim() || description;
+  } catch (err) {
+    // The prompts also tell the model to trust photos over text, so falling
+    // back to the original wording is safe, just less strict.
+    console.warn(
+      `[stripFacialDetails] Failed for ${name}, using original description:`,
+      (err as Error).message,
+    );
+    return description;
+  }
+}
+
 // ─── Decisions API: select relevant references ───────────────────────────────
 
 const CHARACTER_BEAT_THRESHOLD = 0.6;
 const PHOTO_BEAT_THRESHOLD = 0.7;
 const MAX_PHOTOS_PER_BEAT = 2;
 const CHARACTER_PHOTO_THRESHOLD = 0.6;
-const MAX_PHOTOS_PER_CHARACTER = 2;
+// How hard an obscured face (sunglasses, turned away, shadowed) counts against a
+// photo when ranking: score = shows-person − penalty × obscured.
+const OBSCURED_FACE_PENALTY = 0.5;
+const MAX_PHOTOS_PER_CHARACTER = 3;
 const MAX_DECISION_QUESTIONS = 1000;
 
 export interface BeatReferenceSelection {
@@ -296,6 +358,8 @@ export interface BeatReferenceSelection {
   photoIndices: number[];
 }
 
+// Returns the indices of the best photos of this person, best first, or null if
+// the selection call failed (so callers don't save a failure as "no photos").
 export async function selectCharacterPhotos({
   name,
   description,
@@ -304,7 +368,7 @@ export async function selectCharacterPhotos({
   name: string;
   description: string;
   photoBuffers: Buffer[];
-}): Promise<number[]> {
+}): Promise<number[] | null> {
   if (photoBuffers.length === 0) return [];
 
   const input = [
@@ -318,7 +382,9 @@ export async function selectCharacterPhotos({
         type: "image" as const,
         data: buf.toString("base64"),
         mime_type: "image/jpeg" as const,
-        resolution: "low" as const,
+        // Medium (256 tokens) rather than low (64): telling two similar-looking
+        // people apart, or spotting sunglasses, needs the extra detail.
+        resolution: "medium" as const,
       },
       { type: "text" as const, text: "\n" },
     ]),
@@ -342,6 +408,14 @@ export async function selectCharacterPhotos({
         false_description: `${name} is not in Photo ${p}, or is too small, distant, or obscured to use as a portrait reference.`,
       },
     };
+    questions[`o${p}`] = {
+      type: "noul",
+      instructions: `In Photo ${p}, is ${name}'s face hidden or hard to read — wearing sunglasses, turned away or in profile, mostly covered by a hat, mask, hand, or hair, in heavy shadow, blurred, or very small?`,
+      criteria: {
+        true_description: `${name}'s eyes or much of their face cannot be clearly seen in Photo ${p}.`,
+        false_description: `${name}'s full face, including both eyes, is clearly visible in Photo ${p}, or ${name} is not in Photo ${p}.`,
+      },
+    };
   }
 
   try {
@@ -351,17 +425,26 @@ export async function selectCharacterPhotos({
       questions,
     });
 
-    const scored: Array<{ index: number; prob: number }> = [];
+    const scored: Array<{ index: number; prob: number; score: number }> = [];
     for (let p = 0; p < photoBuffers.length; p++) {
       const ans = res.answers?.[`p${p}`];
       const prob = ans?.type === "noul" ? (ans.noul ?? 0) : 0;
+      const obscuredAns = res.answers?.[`o${p}`];
+      const obscured =
+        obscuredAns?.type === "noul" ? (obscuredAns.noul ?? 0) : 0;
       if (prob >= CHARACTER_PHOTO_THRESHOLD) {
-        scored.push({ index: p, prob });
+        scored.push({
+          index: p,
+          prob,
+          score: prob - OBSCURED_FACE_PENALTY * obscured,
+        });
       }
     }
 
+    // A clear face ranks above a more certain match in sunglasses, but an
+    // obscured photo is still kept if it is the only one of this person.
     const selected = scored
-      .sort((a, b) => b.prob - a.prob)
+      .sort((a, b) => b.score - a.score)
       .slice(0, MAX_PHOTOS_PER_CHARACTER)
       .map((s) => s.index);
 
@@ -374,7 +457,7 @@ export async function selectCharacterPhotos({
       `[selectCharacterPhotos] Decision call failed for ${name}, proceeding without photo refs:`,
       (err as Error).message,
     );
-    return [];
+    return null;
   }
 }
 
@@ -534,12 +617,85 @@ function toInlineImage(buf: Buffer): Part {
   };
 }
 
+// Everything the illustrator gets to keep one character's likeness: a painted
+// identity image (the three-view turnaround sheet when there is one, otherwise
+// the single portrait) plus real photos of the person.
+export interface CharacterReference {
+  name: string;
+  identity: { kind: "turnaround" | "portrait"; buffer: Buffer } | null;
+  photos: Buffer[];
+}
+
+// Gemini image models accept a limited number of input images per request.
+const MAX_INPUT_IMAGES = 14;
+
+// Fits the style reference, character references and scene photos into the
+// image limit. Likeness matters most, so real character photos are cut last:
+// scene photos go first, then character photos are trimmed evenly, keeping at
+// least one per character for as long as possible. Identity images always stay.
+function fitImageBudget(
+  references: CharacterReference[],
+  scenePhotos: Buffer[],
+): { references: CharacterReference[]; scenePhotos: Buffer[] } {
+  const fixed = 1 + references.filter((r) => r.identity).length; // style + identities
+  let scene = [...scenePhotos];
+  let perCharacter = Math.max(0, ...references.map((r) => r.photos.length));
+  const count = () =>
+    fixed +
+    scene.length +
+    references.reduce((n, r) => n + Math.min(r.photos.length, perCharacter), 0);
+
+  while (count() > MAX_INPUT_IMAGES && scene.length > 0) scene = scene.slice(0, -1);
+  while (count() > MAX_INPUT_IMAGES && perCharacter > 0) perCharacter--;
+
+  return {
+    references: references.map((r) => ({
+      ...r,
+      photos: r.photos.slice(0, perCharacter),
+    })),
+    scenePhotos: scene,
+  };
+}
+
+// Prompt parts that pin down each character's face, shared by pages and covers.
+function characterReferenceParts(
+  references: CharacterReference[],
+  where: "scene" | "cover",
+): Part[] {
+  const parts: Part[] = [];
+  for (const ref of references) {
+    if (ref.identity?.kind === "turnaround") {
+      parts.push(
+        {
+          text: `CHARACTER IDENTITY SHEET — this is ${ref.name}, painted from three angles (front, three-quarter, and smiling). It is the authoritative visual truth for ${ref.name}'s face, hair, and build from every angle. Reproduce this exact person wherever ${ref.name} appears on the ${where}, at whatever angle and expression the moment needs. Never copy the sheet's side-by-side layout or plain background.`,
+        },
+        toInlineImage(ref.identity.buffer),
+      );
+    } else if (ref.identity) {
+      parts.push(
+        {
+          text: `CHARACTER IDENTITY REFERENCE — this is ${ref.name}. This portrait is the authoritative visual truth for ${ref.name}. Reproduce this exact face (face shape, eyes, nose, mouth, hair, facial hair or clean-shaven look, skin tone, and build) wherever ${ref.name} appears on the ${where}.`,
+        },
+        toInlineImage(ref.identity.buffer),
+      );
+    }
+
+    if (ref.photos.length > 0) {
+      parts.push({
+        text: `REAL PHOTO(S) OF ${ref.name} — use these only to keep ${ref.name}'s real facial likeness exact: face shape, eyes, eyebrows, nose, mouth, hair, facial hair (or none), age, and skin tone. If they disagree with any written description, trust the photos. Do not copy their clothing, background, lighting, or composition, and render ${ref.name} in the book's painted style, never photorealistic.`,
+      });
+      for (const buf of ref.photos) parts.push(toInlineImage(buf));
+    }
+  }
+  return parts;
+}
+
 export interface BeatIllustrationInput {
   brief: string;
   beatIndex: number;
   referenceBuffers: Buffer[];
   characters?: Array<{ name: string; description: string }>;
-  characterPortraits?: Array<{ name: string; buffer: Buffer }>;
+  characterReferences?: CharacterReference[];
   correction?: string;
   styleId?: string;
   log?: PromptLog | null;
@@ -548,33 +704,53 @@ export interface BeatIllustrationInput {
 const PAGE_RULES = `Rules for this image:
 - Exactly one scene in a single continuous frame — no panels, split frames, insets, borders, or collage.
 - No text of any kind: no signs, storefront names, logos, labels, captions, or lettering. Render any signage as blank or illegible shapes.
-- Facial likeness is the top priority: every character with an attached portrait MUST look unmistakably like that exact person — preserve their exact face shape, eyes, eyebrows, nose, mouth, hair color/length/style, facial hair (or lack of it), skin tone, and build. Never substitute a generic illustrated face.
+- Facial likeness is the top priority: every character with an attached identity sheet, portrait, or real photos MUST look unmistakably like that exact person, from whatever angle they are seen — preserve their exact face shape, eyes, eyebrows, nose, mouth, hair color/length/style, facial hair (or lack of it), skin tone, and build. Never substitute a generic illustrated face.
 - Match the painting medium, brushwork, paper texture, and color palette of the style reference image.`;
+
+// Text descriptions only for characters without a painted identity image, so
+// prose details (e.g. a guessed beard or outfit) never contradict the painting.
+function castSectionFor(
+  cast: Array<{ name: string; description: string }>,
+  references: CharacterReference[],
+  where: "scene" | "cover scene",
+): string {
+  const withIdentity = new Set(
+    references.filter((r) => r.identity).map((r) => r.name.toLowerCase()),
+  );
+  const withPhotos = new Set(
+    references
+      .filter((r) => r.photos.length > 0)
+      .map((r) => r.name.toLowerCase()),
+  );
+  const described = cast.filter((c) => !withIdentity.has(c.name.toLowerCase()));
+  if (described.length === 0) return "";
+
+  const lines = described.map((c) =>
+    withPhotos.has(c.name.toLowerCase())
+      ? `- ${c.name}: ${c.description} (real photos attached below; for their face, trust the photos over this text)`
+      : `- ${c.name}: ${c.description}`,
+  );
+  return `\n\nAdditional characters in this ${where} (no painted portrait attached):\n${lines.join("\n")}`;
+}
 
 function buildBeatParts({
   brief,
   beatIndex,
-  referenceBuffers: refs,
+  referenceBuffers,
   characters,
-  characterPortraits,
+  characterReferences,
   correction,
   styleId,
 }: BeatIllustrationInput): Part[] {
   const style = getStylePreset(styleId);
   const styleRefBuffer = getStyleReferenceBuffer(styleId);
   const cast = characters ?? [];
-  const portraits = characterPortraits ?? [];
-
-  // Only include text descriptions for characters without a portrait so prose
-  // details (e.g. a guessed beard or outfit) never contradict the portrait.
-  const portraitNames = new Set(portraits.map((p) => p.name.toLowerCase()));
-  const unportraitedCast = cast.filter(
-    (c) => !portraitNames.has(c.name.toLowerCase()),
+  const { references, scenePhotos: refs } = fitImageBudget(
+    characterReferences ?? [],
+    referenceBuffers,
   );
 
-  const castSection = unportraitedCast.length
-    ? `\n\nAdditional characters in this scene (no portrait attached):\n${unportraitedCast.map((c) => `- ${c.name}: ${c.description}`).join("\n")}`
-    : "";
+  const castSection = castSectionFor(cast, references, "scene");
 
   const correctionSection = correction
     ? `\n\nIMPORTANT CORRECTION from the user: ${correction}\nMake sure this correction is reflected in the image.`
@@ -591,14 +767,7 @@ Each image is a square, printed as a full-bleed 8.5x8.5 inch page.${castSection}
     },
   ];
 
-  for (const p of portraits) {
-    parts.push(
-      {
-        text: `CHARACTER IDENTITY REFERENCE — this is ${p.name}. This portrait is the authoritative visual truth for ${p.name}. Reproduce this exact face (face shape, eyes, nose, mouth, hair, facial hair or clean-shaven look, skin tone, and build) wherever ${p.name} appears in the scene.`,
-      },
-      toInlineImage(p.buffer),
-    );
-  }
+  parts.push(...characterReferenceParts(references, "scene"));
 
   parts.push(
     {
@@ -723,6 +892,13 @@ ${style.prompt}`,
     }
   }
 
+  // With photos, the caller passes a description already stripped of facial
+  // details (see stripFacialDetails), and it is framed as non-facial context.
+  const descriptionLine =
+    referencePhotos.length > 0
+      ? `About ${name} (personality, age, and build only — take their face and hair entirely from the reference photos): ${description}`
+      : `Description: ${description}`;
+
   parts.push(
     {
       text: "ART STYLE REFERENCE ONLY — match this painting medium, brushwork, paper texture, and warm muted palette. Do NOT copy its landscape or background.",
@@ -730,19 +906,92 @@ ${style.prompt}`,
     toInlineImage(styleRefBuffer),
     {
       text: `Character: ${name}
-Description: ${description}
+${descriptionLine}
 
 Show ${name} from the shoulders up or chest up, facing mostly toward the viewer with a natural, warm expression. Use a simple, soft, uncluttered warm paper wash background. No text, no labels, no borders, no other people. Square 1:1.`,
     },
   );
 
-  const safeSlug =
-    name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "character";
   const result = await requestImage(
     [{ role: "user", parts }],
-    `portrait-${safeSlug}`,
-    createPromptLog(`portrait-${safeSlug}`),
+    `portrait-${slugify(name)}`,
+    createPromptLog(`portrait-${slugify(name)}`),
     PORTRAIT_IMAGE_CONFIG,
+  );
+  return result?.buffer ?? null;
+}
+
+function slugify(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "character";
+}
+
+// ─── Generate a multi-angle character turnaround sheet ───────────────────────
+
+const TURNAROUND_IMAGE_CONFIG = { aspectRatio: "16:9", imageSize: "1K" };
+
+// A single front-facing portrait leaves the model guessing how someone looks in
+// profile or mid-laugh, so angled poses drift. This paints the same person from
+// three angles, using the approved portrait plus the real photos, and the sheet
+// becomes the identity anchor for every page and cover. Internal only.
+export async function generateCharacterTurnaround({
+  name,
+  description,
+  portrait,
+  referencePhotos = [],
+  styleId,
+}: {
+  name: string;
+  description: string;
+  portrait: Buffer;
+  referencePhotos?: Buffer[];
+  styleId?: string;
+}): Promise<Buffer | null> {
+  const style = getStylePreset(styleId);
+  const styleRefBuffer = getStyleReferenceBuffer(styleId);
+
+  const parts: Part[] = [
+    {
+      text: `Create a character turnaround reference sheet for a personal storybook, in the exact art style of the book.
+
+Art style (${style.name}):
+${style.prompt}`,
+    },
+    {
+      text: `APPROVED PORTRAIT OF ${name} — this painted portrait is exactly how ${name} looks in this book. Keep this same face, hair, skin tone, age, and painting style in every view.`,
+    },
+    toInlineImage(portrait),
+  ];
+
+  if (referencePhotos.length > 0) {
+    parts.push({
+      text: `REAL PHOTO(S) OF ${name} — use these to get ${name}'s face right from each angle (especially the three-quarter view): face shape, nose and jaw in profile, eyes, eyebrows, hair, facial hair (or none). Render in the painted style, never photorealistic.`,
+    });
+    for (const buf of referencePhotos) parts.push(toInlineImage(buf));
+  }
+
+  parts.push(
+    {
+      text: "ART STYLE REFERENCE ONLY — match this painting medium, brushwork, paper texture, and palette. Do NOT copy its subject or composition.",
+    },
+    toInlineImage(styleRefBuffer),
+    {
+      text: `Character: ${name}
+About ${name}: ${description}
+
+Paint ${name} three times, side by side, left to right, at the same scale, from the chest up:
+1. Front view, facing the viewer, relaxed neutral expression.
+2. Three-quarter view, head and shoulders turned about 45 degrees to the viewer's left.
+3. Front view with a warm, natural smile.
+
+It must be unmistakably the same person in all three views: identical face, hair, clothing, and lighting. Use one continuous soft, plain warm paper wash background. No text, labels, numbers, arrows, borders, panels, or dividing lines. No other people.`,
+    },
+  );
+
+  const result = await requestImage(
+    [{ role: "user", parts }],
+    `turnaround-${slugify(name)}`,
+    createPromptLog(`turnaround-${slugify(name)}`),
+    TURNAROUND_IMAGE_CONFIG,
   );
   return result?.buffer ?? null;
 }
@@ -859,15 +1108,15 @@ Provide:
 export async function generateCoverImage({
   brief,
   characters = [],
-  characterPortraits = [],
-  referenceBuffers = [],
+  characterReferences = [],
+  referenceBuffers: sceneBuffers = [],
   correction,
   styleId,
   log,
 }: {
   brief: string;
   characters?: Array<{ name: string; description: string }>;
-  characterPortraits?: Array<{ name: string; buffer: Buffer }>;
+  characterReferences?: CharacterReference[];
   referenceBuffers?: Buffer[];
   correction?: string;
   styleId?: string;
@@ -875,16 +1124,12 @@ export async function generateCoverImage({
 }): Promise<Buffer | null> {
   const style = getStylePreset(styleId);
   const styleRefBuffer = getStyleReferenceBuffer(styleId);
+  const { references, scenePhotos: referenceBuffers } = fitImageBudget(
+    characterReferences,
+    sceneBuffers,
+  );
 
-  const portraitNames = new Set(
-    characterPortraits.map((p) => p.name.toLowerCase()),
-  );
-  const unportraitedCast = characters.filter(
-    (c) => !portraitNames.has(c.name.toLowerCase()),
-  );
-  const castSection = unportraitedCast.length
-    ? `\n\nAdditional characters in this cover scene (no portrait attached):\n${unportraitedCast.map((c) => `- ${c.name}: ${c.description}`).join("\n")}`
-    : "";
+  const castSection = castSectionFor(characters, references, "cover scene");
 
   const correctionSection = correction
     ? `\n\nIMPORTANT DIRECTION from the user: ${correction}\nMake sure this is reflected in the cover illustration.`
@@ -901,14 +1146,7 @@ This is a full-bleed square hardcover front wrap (8.5x8.5 inch trim plus generou
     },
   ];
 
-  for (const p of characterPortraits) {
-    parts.push(
-      {
-        text: `CHARACTER IDENTITY REFERENCE — this is ${p.name}. Reproduce this exact face (face shape, eyes, nose, mouth, hair, facial hair or clean-shaven look, skin tone, and build) wherever ${p.name} appears on the cover.`,
-      },
-      toInlineImage(p.buffer),
-    );
-  }
+  parts.push(...characterReferenceParts(references, "cover"));
 
   parts.push(
     {
@@ -933,7 +1171,7 @@ Rules for this front cover:
 - NO text, NO title, NO letters, NO words, NO logos, NO borders, NO frames anywhere in the image. (The title is typeset separately in print.)
 - Leave soft, uncluttered sky or calm background in the upper third for the printed title.
 - Keep important subjects away from the outer edges because 0.75 inches on each side wraps around the hardcover boards.
-- Facial likeness is the top priority for every character with an attached portrait.
+- Facial likeness is the top priority for every character with an attached identity sheet, portrait, or real photos.
 - Match the painting medium, brushwork, paper texture, and palette of the style reference image.`,
   });
 

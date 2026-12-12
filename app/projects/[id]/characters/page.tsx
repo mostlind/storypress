@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Image from "next/image";
+import { resizeImageForUpload } from "@/lib/image-resize";
 
 interface Character {
   _key: string;
@@ -11,6 +12,8 @@ interface Character {
   description: string;
   portrait_path?: string | null;
   portrait_url?: string | null;
+  // null = not chosen yet (picked automatically when the portrait is painted).
+  reference_photo_paths?: string[] | null;
 }
 
 function makeKey(id?: string) {
@@ -46,7 +49,23 @@ export default function CharactersPage() {
   const [generatingKeys, setGeneratingKeys] = useState<Set<string>>(new Set());
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Photos anyone in the story could be picked from, and viewable URLs for
+  // those plus each character's own uploads.
+  const [projectPhotoPaths, setProjectPhotoPaths] = useState<string[]>([]);
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const [uploadingKeys, setUploadingKeys] = useState<Set<string>>(new Set());
+  // Characters whose photo choice changed after their portrait was painted.
+  const [photosChangedKeys, setPhotosChangedKeys] = useState<Set<string>>(
+    new Set(),
+  );
   const initializedRef = useRef(false);
+
+  function withKey(set: Set<string>, key: string, on: boolean) {
+    const next = new Set(set);
+    if (on) next.add(key);
+    else next.delete(key);
+    return next;
+  }
 
   async function requestPortraitFor(char: Character) {
     if (!char.id || !char.name.trim()) return;
@@ -72,10 +91,14 @@ export default function CharactersPage() {
                 ...c,
                 portrait_path: data.portrait_path,
                 portrait_url: data.portrait_url,
+                // The route saves the photos it picked when none were chosen.
+                reference_photo_paths:
+                  data.reference_photo_paths ?? c.reference_photo_paths,
               }
             : c,
         ),
       );
+      setPhotosChangedKeys((prev) => withKey(prev, key, false));
     } catch (err: any) {
       setError(err.message ?? "Portrait generation failed");
     } finally {
@@ -112,14 +135,20 @@ export default function CharactersPage() {
     if (initializedRef.current) return;
     initializedRef.current = true;
 
+    async function fetchCast() {
+      const res = await fetch(`/api/characters?projectId=${projectId}`);
+      const data = await res.json();
+      setProjectPhotoPaths(data.project_photo_paths ?? []);
+      setPhotoUrls(data.photo_urls ?? {});
+      return (data.characters ?? []).map((c: any) => ({
+        ...c,
+        _key: makeKey(c.id),
+      })) as Character[];
+    }
+
     async function init() {
       try {
-        const res = await fetch(`/api/characters?projectId=${projectId}`);
-        const data = await res.json();
-        let list: Character[] = (data.characters ?? []).map((c: any) => ({
-          ...c,
-          _key: makeKey(c.id),
-        }));
+        let list = await fetchCast();
 
         if (list.length === 0) {
           setLoading(false);
@@ -129,13 +158,8 @@ export default function CharactersPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ projectId }),
           });
-          if (extractRes.ok) {
-            const extractData = await extractRes.json();
-            list = (extractData.characters ?? []).map((c: any) => ({
-              ...c,
-              _key: makeKey(c.id),
-            }));
-          }
+          // Re-read through GET so the photo options come back too.
+          if (extractRes.ok) list = await fetchCast();
           setExtracting(false);
         }
 
@@ -225,6 +249,92 @@ export default function CharactersPage() {
       return;
     }
     await requestPortraitFor(saved);
+  }
+
+  // Unsaved characters need an id before photos can be attached to them.
+  async function ensureSaved(key: string): Promise<Character | null> {
+    const idx = characters.findIndex((c) => c._key === key);
+    if (idx === -1) return null;
+    const char = characters[idx];
+    if (char.id) return char;
+    const saved = await saveCharacter(char, idx);
+    if (!saved) setError("Failed to save character");
+    return saved;
+  }
+
+  async function togglePhoto(key: string, path: string) {
+    setError(null);
+    const char = await ensureSaved(key);
+    if (!char?.id) return;
+
+    const before = char.reference_photo_paths ?? [];
+    const after = before.includes(path)
+      ? before.filter((p) => p !== path)
+      : [...before, path];
+
+    const setPaths = (paths: string[] | null) =>
+      setCharacters((prev) =>
+        prev.map((c) =>
+          c._key === key ? { ...c, reference_photo_paths: paths } : c,
+        ),
+      );
+    setPaths(after);
+
+    const res = await fetch("/api/characters", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: char.id, reference_photo_paths: after }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error ?? "Couldn't update photos");
+      setPaths(char.reference_photo_paths ?? null);
+      return;
+    }
+    if (char.portrait_url) {
+      setPhotosChangedKeys((prev) => withKey(prev, key, true));
+    }
+  }
+
+  async function uploadPhotos(key: string, files: File[]) {
+    if (files.length === 0) return;
+    setError(null);
+    const char = await ensureSaved(key);
+    if (!char?.id) return;
+
+    setUploadingKeys((prev) => withKey(prev, key, true));
+    try {
+      const resized = await Promise.all(
+        files.map((f) => resizeImageForUpload(f)),
+      );
+      const formData = new FormData();
+      formData.append("projectId", projectId);
+      formData.append("characterId", char.id);
+      resized.forEach((f) => formData.append("photos", f));
+
+      const res = await fetch("/api/characters/photos", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Upload failed");
+
+      setPhotoUrls((prev) => ({ ...prev, ...data.photo_urls }));
+      setCharacters((prev) =>
+        prev.map((c) =>
+          c._key === key
+            ? { ...c, reference_photo_paths: data.reference_photo_paths }
+            : c,
+        ),
+      );
+      if (char.portrait_url) {
+        setPhotosChangedKeys((prev) => withKey(prev, key, true));
+      }
+    } catch (err: any) {
+      setError(err.message ?? "Upload failed");
+    } finally {
+      setUploadingKeys((prev) => withKey(prev, key, false));
+    }
   }
 
   async function handleContinue() {
@@ -351,6 +461,18 @@ export default function CharactersPage() {
                   rows={3}
                   className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
+                <ReferencePhotoPicker
+                  name={char.name}
+                  projectPhotoPaths={projectPhotoPaths}
+                  selected={char.reference_photo_paths ?? null}
+                  photoUrls={photoUrls}
+                  disabled={isPainting || !char.name.trim()}
+                  autoPicking={isPainting && char.reference_photo_paths == null}
+                  uploading={uploadingKeys.has(char._key)}
+                  changedSincePortrait={photosChangedKeys.has(char._key)}
+                  onToggle={(path) => togglePhoto(char._key, path)}
+                  onUpload={(files) => uploadPhotos(char._key, files)}
+                />
               </div>
 
               {/* Remove */}
@@ -409,5 +531,117 @@ export default function CharactersPage() {
         </button>
       </div>
     </main>
+  );
+}
+
+// Real photos of one person, used to keep their face accurate in the portrait
+// and on every page. Options are the story's photos plus any uploaded just for
+// this person; selected ones are ringed.
+function ReferencePhotoPicker({
+  name,
+  projectPhotoPaths,
+  selected,
+  photoUrls,
+  disabled,
+  autoPicking,
+  uploading,
+  changedSincePortrait,
+  onToggle,
+  onUpload,
+}: {
+  name: string;
+  projectPhotoPaths: string[];
+  selected: string[] | null;
+  photoUrls: Record<string, string>;
+  disabled: boolean;
+  autoPicking: boolean;
+  uploading: boolean;
+  changedSincePortrait: boolean;
+  onToggle: (path: string) => void;
+  onUpload: (files: File[]) => void;
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const chosen = selected ?? [];
+  // Own uploads are only reachable through this character's selection.
+  const ownUploads = chosen.filter((p) => !projectPhotoPaths.includes(p));
+  const options = [...projectPhotoPaths, ...ownUploads].filter(
+    (p) => photoUrls[p],
+  );
+  const who = name.trim() || "this person";
+
+  return (
+    <div className="pt-1">
+      <p className="text-xs text-gray-500 mb-2">
+        {autoPicking
+          ? `Finding the best photos of ${who}...`
+          : `Photos of ${who}: pick 2–3 where their face is clear (no sunglasses). These keep them looking like themselves on every page.`}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {options.map((path) => {
+          const isOn = chosen.includes(path);
+          return (
+            <button
+              key={path}
+              type="button"
+              onClick={() => onToggle(path)}
+              disabled={disabled}
+              aria-pressed={isOn}
+              aria-label={isOn ? "Deselect photo" : "Select photo"}
+              className={`relative w-14 h-14 rounded-lg overflow-hidden border-2 transition disabled:cursor-not-allowed ${
+                isOn
+                  ? "border-brand-600"
+                  : "border-transparent opacity-50 hover:opacity-100"
+              }`}
+            >
+              <img
+                src={photoUrls[path]}
+                alt=""
+                className="w-full h-full object-cover"
+              />
+              {isOn && (
+                <span className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-brand-600 text-white flex items-center justify-center">
+                  <svg viewBox="0 0 20 20" className="w-3 h-3" fill="currentColor">
+                    <path
+                      fillRule="evenodd"
+                      d="M16.7 5.3a1 1 0 0 1 0 1.4l-7.5 7.5a1 1 0 0 1-1.4 0L3.3 9.7a1 1 0 1 1 1.4-1.4l3.8 3.79 6.8-6.8a1 1 0 0 1 1.4 0Z"
+                      clipRule="evenodd"
+                    />
+                  </svg>
+                </span>
+              )}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={disabled || uploading}
+          className="w-14 h-14 rounded-lg border-2 border-dashed border-gray-200 hover:border-brand-300 text-gray-400 hover:text-brand-600 text-xs flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          {uploading ? (
+            <span className="w-4 h-4 border-2 border-brand-300 border-t-brand-600 rounded-full animate-spin" />
+          ) : (
+            "+ Add"
+          )}
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            onUpload(files);
+          }}
+        />
+      </div>
+      {changedSincePortrait && (
+        <p className="text-xs text-amber-700 mt-2">
+          Photos changed. Regenerate the portrait so it matches them.
+        </p>
+      )}
+    </div>
   );
 }

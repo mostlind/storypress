@@ -55,6 +55,10 @@ export interface Character {
   name: string;
   description: string;
   portrait_path?: string | null;
+  // Paths in the "photos" bucket; null = not chosen yet (auto-select), [] = none.
+  reference_photo_paths?: string[] | null;
+  // Painted three-view identity sheet in the "portraits" bucket (internal only).
+  turnaround_path?: string | null;
   display_order?: number;
 }
 

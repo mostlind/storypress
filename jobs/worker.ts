@@ -9,10 +9,14 @@ import {
   generateBeatImage,
   generateCoverImage,
   generateBackCoverImage,
+  generateCharacterTurnaround,
   selectBeatReferences,
+  selectCharacterPhotos,
+  stripFacialDetails,
   suggestTitleAndCoverBriefs,
 } from "@/lib/gemini";
 import { createPromptLog } from "@/lib/prompt-log";
+import { loadCharacterReferences } from "@/lib/character-references";
 import {
   generateInteriorPdf,
   generateCoverPdf,
@@ -61,6 +65,7 @@ new Worker<GenerateStorybookJob>(
 
       // Download all user photos as buffers (used as reference for both beats + images)
       const photoBuffers: Buffer[] = [];
+      const photoPaths: string[] = []; // parallel to photoBuffers
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "storybook-"));
 
       for (const photo of photos ?? []) {
@@ -70,40 +75,78 @@ new Worker<GenerateStorybookJob>(
         if (!data) continue;
         const buf = Buffer.from(await data.arrayBuffer());
         photoBuffers.push(buf);
+        photoPaths.push(photo.storage_path);
         fs.writeFileSync(path.join(tmpDir, `${photo.id}.jpg`), buf);
       }
 
-      // Fetch characters and their generated portraits before Phase 1 so the
-      // story beats use the exact cast names.
-      const { data: characterRows } = await supabase
-        .from("characters")
-        .select("name, description, portrait_path")
-        .eq("project_id", projectId)
-        .order("display_order");
-      const characterRecords = characterRows ?? [];
-      const characters = characterRecords.map(({ name, description }) => ({
-        name,
-        description,
-      }));
-
-      const portraitByIndex = new Map<
-        number,
-        { name: string; buffer: Buffer }
-      >();
-      for (const [idx, character] of characterRecords.entries()) {
-        if (!character.portrait_path) continue;
-        const { data } = await supabase.storage
-          .from("portraits")
-          .download(character.portrait_path);
-        if (data) {
-          portraitByIndex.set(idx, {
-            name: character.name,
-            buffer: Buffer.from(await data.arrayBuffer()),
-          });
-        }
+      // Fetch characters and their likeness references (identity sheet or
+      // portrait, plus real photos) before Phase 1 so the story beats use the
+      // exact cast names.
+      // Characters nobody has picked photos for yet (e.g. created before photo
+      // picking existed) get the same automatic pick the portrait route makes.
+      if (photoBuffers.length > 0) {
+        const { data: unpicked } = await supabase
+          .from("characters")
+          .select("id, name, description")
+          .eq("project_id", projectId)
+          .is("reference_photo_paths", null);
+        await Promise.all(
+          (unpicked ?? []).map(async (c) => {
+            const selected = await selectCharacterPhotos({
+              name: c.name,
+              description: c.description,
+              photoBuffers,
+            });
+            if (!selected) return; // selection failed; leave it unset
+            await supabase
+              .from("characters")
+              .update({
+                reference_photo_paths: selected.map((i) => photoPaths[i]),
+              })
+              .eq("id", c.id);
+          }),
+        );
       }
+
+      const {
+        ids: characterIds,
+        characters,
+        references: characterReferences,
+      } = await loadCharacterReferences(supabase, projectId);
+
+      // Characters painted before turnaround sheets existed, or whose sheet
+      // failed in the portrait route, get one now so every page can use it.
+      await Promise.all(
+        characterReferences.map(async (ref, i) => {
+          if (ref.identity?.kind !== "portrait") return;
+          const { name, description } = characters[i];
+          const sheet = await generateCharacterTurnaround({
+            name,
+            description:
+              ref.photos.length > 0
+                ? await stripFacialDetails(name, description)
+                : description,
+            portrait: ref.identity.buffer,
+            referencePhotos: ref.photos,
+          });
+          if (!sheet) return;
+          const sheetPath = `${projectId}/${characterIds[i]}-turnaround.jpg`;
+          const { error } = await supabase.storage
+            .from("portraits")
+            .upload(sheetPath, sheet, {
+              contentType: "image/jpeg",
+              upsert: true,
+            });
+          if (error) return;
+          await supabase
+            .from("characters")
+            .update({ turnaround_path: sheetPath })
+            .eq("id", characterIds[i]);
+          ref.identity = { kind: "turnaround", buffer: sheet };
+        }),
+      );
       console.log(
-        `[generate-storybook] ${characters.length} characters loaded (${portraitByIndex.size} with portraits)`,
+        `[generate-storybook] ${characters.length} characters loaded (${characterReferences.filter((r) => r.identity?.kind === "turnaround").length} turnaround sheets, ${characterReferences.filter((r) => r.identity?.kind === "portrait").length} portraits only, ${characterReferences.reduce((n, r) => n + r.photos.length, 0)} reference photos)`,
       );
 
       // ── Phase 1: Generate 12 story beats (text) ──────────────────────────
@@ -202,20 +245,20 @@ new Worker<GenerateStorybookJob>(
           const beatCharacters = selection.characterIndices.map(
             (c) => characters[c],
           );
-          const beatPortraits = selection.characterIndices
-            .map((c) => portraitByIndex.get(c))
-            .filter((p): p is { name: string; buffer: Buffer } => Boolean(p));
+          const beatReferences = selection.characterIndices.map(
+            (c) => characterReferences[c],
+          );
           const beatPhotos = selection.photoIndices.map((p) => photoBuffers[p]);
 
           console.log(
-            `[generate-storybook] Phase 2: generating image ${i + 1}/12 (${beatPortraits.length} portraits, ${beatPhotos.length} photos)...`,
+            `[generate-storybook] Phase 2: generating image ${i + 1}/12 (${beatReferences.length} characters, ${beatPhotos.length} scene photos)...`,
           );
 
           const imageBuffer = await generateBeatImage({
             brief: beatBriefs[i],
             beatIndex: i,
             characters: beatCharacters,
-            characterPortraits: beatPortraits,
+            characterReferences: beatReferences,
             referenceBuffers: beatPhotos,
             log: bookLog,
           });
@@ -253,9 +296,9 @@ new Worker<GenerateStorybookJob>(
         const coverCharacters = coverSelection.characterIndices.map(
           (c) => characters[c],
         );
-        const coverPortraits = coverSelection.characterIndices
-          .map((c) => portraitByIndex.get(c))
-          .filter((p): p is { name: string; buffer: Buffer } => Boolean(p));
+        const coverReferences = coverSelection.characterIndices.map(
+          (c) => characterReferences[c],
+        );
         const coverPhotos = coverSelection.photoIndices.map(
           (p) => photoBuffers[p],
         );
@@ -263,7 +306,7 @@ new Worker<GenerateStorybookJob>(
         const frontBuffer = await generateCoverImage({
           brief: coverMeta.coverBrief,
           characters: coverCharacters,
-          characterPortraits: coverPortraits,
+          characterReferences: coverReferences,
           referenceBuffers: coverPhotos,
           log: bookLog,
         });

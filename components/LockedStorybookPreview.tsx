@@ -329,9 +329,10 @@ export default function LockedStorybookPreview({
                     <CheckIcon />
                     <span>
                       <strong className="font-semibold text-ink">
-                        $7.99 credited toward a hardcover
+                        $7.99 credited toward your first hardcover
                       </strong>{" "}
-                      ($42.00 instead of $49.99 when you order print)
+                      ($52.00 + shipping instead of $59.99 — or free shipping on
+                      2+ copies)
                     </span>
                   </li>
                 </ul>

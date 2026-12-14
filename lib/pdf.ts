@@ -106,24 +106,26 @@ export async function generateInteriorPdf(
     });
 
     if (beat.image_path) {
-      try {
-        const buf = await getBeatImageBuffer(beat.image_path);
-        if (buf) {
-          const img = await doc.embedJpg(buf);
-          const { width, height } = img.scale(1);
-          const scale = Math.max(PAGE_W / width, PAGE_H / height);
-          const drawW = width * scale;
-          const drawH = height * scale;
-          imgPage.drawImage(img, {
-            x: (PAGE_W - drawW) / 2,
-            y: (PAGE_H - drawH) / 2,
-            width: drawW,
-            height: drawH,
-          });
-        }
-      } catch {
-        // Leave dark background if image fails
+      const buf = await getBeatImageBuffer(beat.image_path);
+      if (!buf) {
+        throw new Error(
+          `Missing illustration for page ${i + 1} (${beat.image_path})`,
+        );
       }
+      // Normalize any format (PNG/WebP/JPEG) to 300-DPI full-bleed square JPEG
+      // so Lulu interior pages never fail embedJpg or print blank.
+      const printPx = Math.round((PAGE_W / 72) * 300);
+      const normalized = await sharp(buf)
+        .resize(printPx, printPx, { fit: "cover", position: "centre" })
+        .jpeg({ quality: 92 })
+        .toBuffer();
+      const img = await doc.embedJpg(normalized);
+      imgPage.drawImage(img, {
+        x: 0,
+        y: 0,
+        width: PAGE_W,
+        height: PAGE_H,
+      });
     }
   }
 
@@ -432,6 +434,393 @@ export async function generateCoverPdf(
     font: serifBold,
     color: CREAM,
     rotate: degrees(-90),
+  });
+
+  const bytes = await doc.save();
+  return Buffer.from(bytes);
+}
+
+// ── Digital eBook PDF (square front cover, 2-page side-by-side spreads, square back cover) ──
+
+const EBOOK_MARGIN = 0.75 * 72; // 54pt — clean margin on trimmed 8.5"x8.5" page
+const EBOOK_IMAGE_PX = 1600; // crisp Retina display quality without bloated file size
+
+function wrapParagraphs(
+  text: string,
+  font: PDFFont,
+  fontSize: number,
+  maxWidth: number,
+): string[][] {
+  return text
+    .replace(/\r\n/g, "\n")
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => wrapText(p, font, fontSize, maxWidth));
+}
+
+async function fitSquareImage(
+  buf: Buffer,
+  sizePx: number = EBOOK_IMAGE_PX,
+): Promise<Buffer> {
+  return sharp(buf)
+    .resize(sizePx, sizePx, { fit: "cover", position: "centre" })
+    .jpeg({ quality: 88 })
+    .toBuffer();
+}
+
+export interface EbookPdfOptions {
+  title: string;
+  beats: StoryBeat[];
+  getImageBuffer: (imagePath: string) => Promise<Buffer | null>;
+  frontCoverBuffer?: Buffer | null;
+  backCoverBuffer?: Buffer | null;
+  backBlurb?: string | null;
+}
+
+export async function generateEbookPdf(
+  options: EbookPdfOptions,
+): Promise<Buffer> {
+  const { doc, serif, serifBold } = await createDoc();
+  const titleText = options.title.trim() || "My Storybook";
+
+  doc.setTitle(titleText);
+  doc.setCreator("Fablebound");
+  doc.setProducer("Fablebound");
+
+  // Pre-fetch all beat illustrations in parallel for fast on-demand downloads
+  const beatBuffers = await Promise.all(
+    options.beats.map((beat) =>
+      beat.image_path
+        ? options.getImageBuffer(beat.image_path).catch(() => null)
+        : Promise.resolve(null),
+    ),
+  );
+
+  // ── Page 1: Front Cover (8.5" x 8.5" single square page) ──────────────────
+  const frontPage = doc.addPage([TRIM, TRIM]);
+  frontPage.drawRectangle({
+    x: 0,
+    y: 0,
+    width: TRIM,
+    height: TRIM,
+    color: CREAM,
+  });
+
+  let hasFrontArt = false;
+  if (options.frontCoverBuffer) {
+    try {
+      const fitted = await fitSquareImage(options.frontCoverBuffer);
+      const frontImg = await doc.embedJpg(fitted);
+      frontPage.drawImage(frontImg, {
+        x: 0,
+        y: 0,
+        width: TRIM,
+        height: TRIM,
+      });
+      hasFrontArt = true;
+    } catch {
+      // Fallback to typographic cream cover
+    }
+  }
+
+  const titleSize =
+    titleText.length > 34 ? 24 : titleText.length > 22 ? 30 : 36;
+  const titleLineHeight = titleSize * 1.25;
+  const maxTitleW = TRIM - 1.75 * 72;
+  const titleLines = wrapText(titleText, serifBold, titleSize, maxTitleW);
+
+  if (hasFrontArt) {
+    const padX = 32;
+    const padY = 22;
+    const widest = Math.max(
+      ...titleLines.map((l) => serifBold.widthOfTextAtSize(l, titleSize)),
+      180,
+    );
+    const plaqueW = Math.min(TRIM - 1.1 * 72, widest + padX * 2);
+    const plaqueH = titleLines.length * titleLineHeight + padY * 2;
+    const plaqueX = (TRIM - plaqueW) / 2;
+    const plaqueY = TRIM - EBOOK_MARGIN - plaqueH;
+
+    frontPage.drawRectangle({
+      x: plaqueX,
+      y: plaqueY,
+      width: plaqueW,
+      height: plaqueH,
+      color: CREAM,
+      opacity: 0.88,
+    });
+
+    titleLines.forEach((line, idx) => {
+      const lineW = serifBold.widthOfTextAtSize(line, titleSize);
+      frontPage.drawText(line, {
+        x: (TRIM - lineW) / 2,
+        y: plaqueY + plaqueH - padY - titleSize - idx * titleLineHeight,
+        size: titleSize,
+        font: serifBold,
+        color: INK,
+      });
+    });
+  } else {
+    frontPage.drawRectangle({
+      x: EBOOK_MARGIN,
+      y: TRIM - EBOOK_MARGIN,
+      width: TRIM - EBOOK_MARGIN * 2,
+      height: 1.25,
+      color: INK,
+    });
+    frontPage.drawRectangle({
+      x: EBOOK_MARGIN,
+      y: EBOOK_MARGIN,
+      width: TRIM - EBOOK_MARGIN * 2,
+      height: 1.25,
+      color: INK,
+    });
+
+    const startY = TRIM / 2 + ((titleLines.length - 1) * titleLineHeight) / 2;
+    titleLines.forEach((line, idx) => {
+      const lineW = serifBold.widthOfTextAtSize(line, titleSize);
+      frontPage.drawText(line, {
+        x: (TRIM - lineW) / 2,
+        y: startY - idx * titleLineHeight,
+        size: titleSize,
+        font: serifBold,
+        color: INK,
+      });
+    });
+  }
+
+  // ── Interior: Side-by-side 2-page spreads (17" x 8.5") ────────────────────
+  const spreadW = TRIM * 2;
+  const maxTextW = TRIM - EBOOK_MARGIN * 2;
+  const textAreaTop = TRIM - EBOOK_MARGIN - 24;
+  const textAreaBottom = EBOOK_MARGIN + 16;
+  const maxTextH = textAreaTop - textAreaBottom;
+
+  for (let i = 0; i < options.beats.length; i++) {
+    const beat = options.beats[i];
+    const spread = doc.addPage([spreadW, TRIM]);
+
+    // Left page — warm cream text page
+    spread.drawRectangle({
+      x: 0,
+      y: 0,
+      width: TRIM,
+      height: TRIM,
+      color: CREAM,
+    });
+
+    spread.drawText(String(i + 1), {
+      x: EBOOK_MARGIN,
+      y: TRIM - EBOOK_MARGIN + 18,
+      size: 9,
+      font: serif,
+      color: MUTED,
+    });
+
+    spread.drawRectangle({
+      x: EBOOK_MARGIN,
+      y: TRIM - EBOOK_MARGIN,
+      width: maxTextW,
+      height: 0.75,
+      color: MUTED,
+    });
+
+    spread.drawRectangle({
+      x: EBOOK_MARGIN,
+      y: EBOOK_MARGIN - 12,
+      width: maxTextW,
+      height: 0.75,
+      color: MUTED,
+    });
+
+    // Fit story text gracefully inside the left page and vertically center it
+    let fontSize = 13.5;
+    let lineHeight = 23;
+    let paraGap = 11;
+    let paragraphs = wrapParagraphs(beat.text, serifBold, fontSize, maxTextW);
+
+    const measureHeight = (
+      paras: string[][],
+      lh: number,
+      gap: number,
+    ): number => {
+      if (paras.length === 0) return 0;
+      const totalLines = paras.reduce((sum, p) => sum + p.length, 0);
+      return totalLines * lh + (paras.length - 1) * gap;
+    };
+
+    while (
+      fontSize > 10 &&
+      measureHeight(paragraphs, lineHeight, paraGap) > maxTextH
+    ) {
+      fontSize -= 0.75;
+      lineHeight = fontSize * 1.65;
+      paraGap = fontSize * 0.75;
+      paragraphs = wrapParagraphs(beat.text, serifBold, fontSize, maxTextW);
+    }
+
+    const totalTextH = measureHeight(paragraphs, lineHeight, paraGap);
+    let cursorY =
+      textAreaBottom + (maxTextH + totalTextH) / 2 - fontSize;
+
+    for (const lines of paragraphs) {
+      for (const line of lines) {
+        if (cursorY < textAreaBottom) break;
+        spread.drawText(line, {
+          x: EBOOK_MARGIN,
+          y: cursorY,
+          size: fontSize,
+          font: serifBold,
+          color: INK,
+        });
+        cursorY -= lineHeight;
+      }
+      cursorY -= paraGap;
+    }
+
+    // Right page — full-bleed square illustration
+    spread.drawRectangle({
+      x: TRIM,
+      y: 0,
+      width: TRIM,
+      height: TRIM,
+      color: rgb(0.15, 0.13, 0.12),
+    });
+
+    const beatBuf = beatBuffers[i];
+    if (beatBuf) {
+      try {
+        const fitted = await fitSquareImage(beatBuf);
+        const img = await doc.embedJpg(fitted);
+        spread.drawImage(img, {
+          x: TRIM,
+          y: 0,
+          width: TRIM,
+          height: TRIM,
+        });
+      } catch {
+        // Leave dark warm backdrop if image fails to embed
+      }
+    }
+
+    // Subtle open-book gutter shadow along the center crease
+    const leftGutterStrips = [
+      { offset: 18, width: 6, opacity: 0.012 },
+      { offset: 12, width: 5, opacity: 0.022 },
+      { offset: 7, width: 4, opacity: 0.036 },
+      { offset: 3, width: 3, opacity: 0.055 },
+    ];
+    for (const s of leftGutterStrips) {
+      spread.drawRectangle({
+        x: TRIM - s.offset,
+        y: 0,
+        width: s.width,
+        height: TRIM,
+        color: INK,
+        opacity: s.opacity,
+      });
+    }
+
+    const rightGutterStrips = [
+      { offset: 0, width: 3, opacity: 0.08 },
+      { offset: 3, width: 4, opacity: 0.045 },
+      { offset: 7, width: 5, opacity: 0.02 },
+    ];
+    for (const s of rightGutterStrips) {
+      spread.drawRectangle({
+        x: TRIM + s.offset,
+        y: 0,
+        width: s.width,
+        height: TRIM,
+        color: INK,
+        opacity: s.opacity,
+      });
+    }
+  }
+
+  // ── Final Page: Back Cover (8.5" x 8.5" single square page) ───────────────
+  const backPage = doc.addPage([TRIM, TRIM]);
+  backPage.drawRectangle({
+    x: 0,
+    y: 0,
+    width: TRIM,
+    height: TRIM,
+    color: CREAM,
+  });
+
+  let hasBackArt = false;
+  if (options.backCoverBuffer) {
+    try {
+      const fitted = await fitSquareImage(options.backCoverBuffer);
+      const backImg = await doc.embedJpg(fitted);
+      backPage.drawImage(backImg, {
+        x: 0,
+        y: 0,
+        width: TRIM,
+        height: TRIM,
+      });
+      hasBackArt = true;
+    } catch {
+      // Fallback to cream background
+    }
+  }
+
+  const backBlurb = options.backBlurb?.trim();
+  if (backBlurb) {
+    const blurbSize = 12;
+    const blurbLineHeight = 20;
+    const maxBlurbW = TRIM - 2.2 * 72;
+    const lines = wrapText(backBlurb, serif, blurbSize, maxBlurbW);
+    const boxPadX = 28;
+    const boxPadY = 24;
+    const textBlockH = lines.length * blurbLineHeight;
+    const boxW = maxBlurbW + boxPadX * 2;
+    const boxH = textBlockH + boxPadY * 2;
+    const boxX = (TRIM - boxW) / 2;
+    const boxY = (TRIM - boxH) / 2;
+
+    backPage.drawRectangle({
+      x: boxX,
+      y: boxY,
+      width: boxW,
+      height: boxH,
+      color: CREAM,
+      opacity: hasBackArt ? 0.88 : 1,
+    });
+
+    lines.forEach((line, idx) => {
+      const lineW = serif.widthOfTextAtSize(line, blurbSize);
+      backPage.drawText(line, {
+        x: (TRIM - lineW) / 2,
+        y: boxY + boxH - boxPadY - blurbSize - idx * blurbLineHeight,
+        size: blurbSize,
+        font: serif,
+        color: INK,
+      });
+    });
+  }
+
+  const colophon = "FABLEBOUND";
+  const colophonSize = 8.5;
+  const colophonW = serif.widthOfTextAtSize(colophon, colophonSize);
+  const colophonY = EBOOK_MARGIN * 0.75;
+  if (hasBackArt) {
+    backPage.drawRectangle({
+      x: (TRIM - colophonW) / 2 - 12,
+      y: colophonY - 6,
+      width: colophonW + 24,
+      height: colophonSize + 12,
+      color: CREAM,
+      opacity: 0.82,
+    });
+  }
+  backPage.drawText(colophon, {
+    x: (TRIM - colophonW) / 2,
+    y: colophonY,
+    size: colophonSize,
+    font: serif,
+    color: INK,
   });
 
   const bytes = await doc.save();

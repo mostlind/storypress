@@ -1,6 +1,6 @@
+import Link from "next/link";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { redirect, notFound } from "next/navigation";
-import OrderForm from "@/components/OrderForm";
 import GeneratingView from "@/components/GeneratingView";
 import RegenerateButton from "@/components/RegenerateButton";
 import StorybookBeats from "@/components/StorybookBeats";
@@ -8,7 +8,14 @@ import BookCoverEditor from "@/components/BookCoverEditor";
 import LockedStorybookPreview from "@/components/LockedStorybookPreview";
 import CheckoutConfirmHandler from "@/components/CheckoutConfirmHandler";
 import { DEFAULT_SPINE_COLOR } from "@/lib/pdf";
-import { formatPrice, getHardcoverPriceCents } from "@/lib/stripe";
+import {
+  HARDCOVER_SHIPPING_CENTS,
+  STORYBOOK_PRICE_CENTS,
+  THREE_COPY_BUNDLE_CENTS,
+  TWO_COPY_BUNDLE_CENTS,
+  formatPrice,
+  getHardcoverPricing,
+} from "@/lib/stripe";
 import type { StoryBeat } from "@/types";
 
 export default async function ProjectPage({
@@ -149,19 +156,70 @@ export default async function ProjectPage({
     ? (signedUrlMap.get(storybook.back_cover_image_path) ?? null)
     : null;
 
+  const ebookPaidCents = project.ebook_paid_cents ?? 0;
+  const canOrderHardcover = ["ready", "ordered", "printing", "shipped"].includes(
+    project.status,
+  );
+  const isReorder = project.status !== "ready";
+  const singleCopyPricing = getHardcoverPricing({
+    quantity: 1,
+    ebookCreditCents: isReorder ? 0 : ebookPaidCents,
+  });
+  const hardcoverCtaLabel = isReorder
+    ? "Order more copies"
+    : `Order hardcover — ${formatPrice(singleCopyPricing.totalCents)}`;
+
   return (
     <main className="max-w-4xl mx-auto px-6 py-12">
-      <div className="mb-10 flex items-start justify-between">
+      <div className="mb-10 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold mb-1">{project.title}</h1>
-          <p className="text-gray-500">{beats.length} pages</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">
+            <span>{beats.length} spreads</span>
+            <span aria-hidden="true" className="text-gray-300">
+              ·
+            </span>
+            <Link
+              href={`/create?projectId=${project.id}`}
+              className="text-brand-600 hover:underline"
+            >
+              Add detail / regenerate
+            </Link>
+          </div>
         </div>
-        <a
-          href={`/create?projectId=${project.id}`}
-          className="text-sm text-brand-600 hover:underline mt-1"
-        >
-          Add detail / regenerate
-        </a>
+
+        {beats.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              href={`/projects/${project.id}/order?download=1`}
+              className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-paper px-4 py-2.5 text-sm font-medium text-ink hover:border-brand-400 hover:bg-brand-50 transition-colors"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.8}
+                className="h-4 w-4 shrink-0"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M10 3.5v9m0 0-3.25-3.25M10 12.5l3.25-3.25M4 15.5h12"
+                />
+              </svg>
+              Download eBook PDF
+            </Link>
+            {canOrderHardcover && (
+              <Link
+                href={`/projects/${project.id}/order`}
+                className="inline-flex items-center rounded-xl bg-cta px-4 py-2.5 text-sm font-medium text-white hover:bg-cta-hover transition-colors"
+              >
+                {hardcoverCtaLabel}
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       {beats.length === 0 && <RegenerateButton projectId={project.id} />}
@@ -189,31 +247,74 @@ export default async function ProjectPage({
         </div>
       )}
 
-      {project.status === "ready" && (
-        <div className="border-t border-gray-200 mt-12 pt-10">
-          <h2 className="text-2xl font-bold mb-2">Order your printed book</h2>
-          <p className="text-gray-500 mb-6">
-            {project.ebook_paid_cents > 0 ? (
-              <>
-                We&apos;ll print and ship a hardcover book directly to you —{" "}
-                <strong className="font-semibold text-gray-800">
-                  {formatPrice(
-                    getHardcoverPriceCents(project.ebook_paid_cents),
-                  )}
-                </strong>{" "}
-                including shipping (your {formatPrice(project.ebook_paid_cents)}{" "}
-                eBook fee is credited toward the $49.99 hardcover).
-              </>
-            ) : (
-              "We'll print and ship a hardcover book directly to you — $49.99 including shipping."
+      {beats.length > 0 && (
+        <section className="mt-12 rounded-2xl border border-stone-200 bg-cream p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
+          <div className="space-y-1.5 max-w-xl">
+            <h2 className="text-xl font-bold text-ink">
+              Happy with your storybook?
+            </h2>
+            <p className="text-sm text-stone-600 leading-relaxed">
+              {canOrderHardcover ? (
+                !isReorder && ebookPaidCents > 0 ? (
+                  <>
+                    Download your side-by-side eBook PDF right away, or print a
+                    glossy hardcover for{" "}
+                    <strong className="font-semibold text-ink">
+                      {formatPrice(singleCopyPricing.totalCents)}
+                    </strong>{" "}
+                    (includes {formatPrice(HARDCOVER_SHIPPING_CENTS)} shipping;
+                    your {formatPrice(ebookPaidCents)} eBook fee is credited
+                    toward the {formatPrice(STORYBOOK_PRICE_CENTS)} hardcover).
+                    Bundle 2 for {formatPrice(TWO_COPY_BUNDLE_CENTS)} or 3 for{" "}
+                    {formatPrice(THREE_COPY_BUNDLE_CENTS)} with free shipping.
+                  </>
+                ) : (
+                  <>
+                    Download your side-by-side eBook PDF right away, or order
+                    glossy 8.5&quot; × 8.5&quot; hardcover copies starting at{" "}
+                    {formatPrice(STORYBOOK_PRICE_CENTS)} +{" "}
+                    {formatPrice(HARDCOVER_SHIPPING_CENTS)} shipping — or bundle
+                    2 for {formatPrice(TWO_COPY_BUNDLE_CENTS)} / 3 for{" "}
+                    {formatPrice(THREE_COPY_BUNDLE_CENTS)} with free shipping.
+                  </>
+                )
+              ) : (
+                "Download your latest side-by-side eBook PDF anytime, including all of your edits and cover art."
+              )}
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+            <Link
+              href={`/projects/${project.id}/order?download=1`}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-stone-300 bg-paper px-5 py-3 text-sm font-semibold text-ink hover:border-brand-400 hover:bg-brand-50 transition-colors"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.8}
+                className="h-4 w-4 shrink-0"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M10 3.5v9m0 0-3.25-3.25M10 12.5l3.25-3.25M4 15.5h12"
+                />
+              </svg>
+              Download eBook PDF
+            </Link>
+            {canOrderHardcover && (
+              <Link
+                href={`/projects/${project.id}/order`}
+                className="inline-flex items-center justify-center rounded-xl bg-cta px-5 py-3 text-sm font-semibold text-white hover:bg-cta-hover transition-colors"
+              >
+                {hardcoverCtaLabel}
+              </Link>
             )}
-          </p>
-          <OrderForm
-            projectId={project.id}
-            ebookPaidCents={project.ebook_paid_cents ?? 0}
-            initialEmail={project.contact_email ?? user.email ?? ""}
-          />
-        </div>
+          </div>
+        </section>
       )}
     </main>
   );

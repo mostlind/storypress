@@ -67,22 +67,33 @@ export async function POST(req: NextRequest) {
     const orderId = paymentIntent.metadata.orderId;
 
     if (orderId) {
-      // Mark order as paid
+      // Idempotently transition pending -> paid so Stripe webhook retries never
+      // enqueue duplicate print submissions or double-order from Lulu.
       const { data: order } = await supabase
         .from("orders")
         .update({ status: "paid" })
         .eq("id", orderId)
+        .eq("status", "pending")
         .select("storybook_id, project_id")
-        .single();
+        .maybeSingle();
 
       if (order) {
-        // Enqueue PDF generation, then print submission
-        await getGeneratePdfQueue().add("generate-pdf", {
-          storybookId: order.storybook_id,
-          projectId: order.project_id,
-          orderId,
-        });
-        // Print submission is triggered by the PDF worker after PDF is ready
+        await supabase
+          .from("projects")
+          .update({ status: "ordered" })
+          .eq("id", order.project_id)
+          .eq("status", "ready");
+
+        // Enqueue PDF generation (deduplicated by orderId), then print submission
+        await getGeneratePdfQueue().add(
+          "generate-pdf",
+          {
+            storybookId: order.storybook_id,
+            projectId: order.project_id,
+            orderId,
+          },
+          { jobId: `generate-pdf-${orderId}` },
+        );
       }
     }
   }

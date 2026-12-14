@@ -2,6 +2,9 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { chat } from "@/lib/gemini";
+import { checkRateLimit } from "@/lib/rate-limit";
+
+const MAX_CONVERSATION_MESSAGES = 60;
 
 export async function POST(req: NextRequest) {
   const supabase = await createSupabaseServerClient();
@@ -10,6 +13,17 @@ export async function POST(req: NextRequest) {
   } = await supabase.auth.getUser();
   if (!user)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const rl = checkRateLimit(`chat:${user.id}`, {
+    limit: 30,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rl.ok) {
+    return NextResponse.json(
+      { error: "You're sending messages too quickly. Please wait a moment." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
+    );
+  }
 
   const { projectId, message, photoIds } = await req.json();
   if (!message?.trim())
@@ -48,6 +62,16 @@ export async function POST(req: NextRequest) {
 
   if (!project)
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
+
+  if ((project.conversation ?? []).length >= MAX_CONVERSATION_MESSAGES) {
+    return NextResponse.json(
+      {
+        error:
+          "This interview has reached its message limit. You have plenty of detail to generate your storybook!",
+      },
+      { status: 429 },
+    );
+  }
 
   // Fetch any photos attached to this message
   let attachedPhotos: { id: string; storage_path: string }[] = [];

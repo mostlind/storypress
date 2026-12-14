@@ -40,10 +40,20 @@ async function getLuluAccessToken(): Promise<string> {
       }),
     },
   );
-  const data = await res.json();
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`Lulu auth error ${res.status}: ${body}`);
+  }
+  const data = (await res.json()) as {
+    access_token?: string;
+    expires_in?: number;
+  };
+  if (!data.access_token) {
+    throw new Error("Lulu auth response did not contain access_token");
+  }
   cachedToken = {
     value: data.access_token,
-    expiresAt: Date.now() + (data.expires_in - 60) * 1000,
+    expiresAt: Date.now() + Math.max(60, (data.expires_in ?? 300) - 60) * 1000,
   };
   return cachedToken.value;
 }
@@ -51,6 +61,7 @@ async function getLuluAccessToken(): Promise<string> {
 export interface LuluOrderOptions {
   orderId: string;
   title?: string;
+  quantity?: number;
   interiorPdfUrl: string;
   coverPdfUrl: string;
   shippingAddress: ShippingAddress;
@@ -60,6 +71,7 @@ export interface LuluOrderOptions {
 export async function submitPrintOrder({
   orderId,
   title,
+  quantity = 1,
   interiorPdfUrl,
   coverPdfUrl,
   shippingAddress,
@@ -68,6 +80,7 @@ export async function submitPrintOrder({
   // Square (8.5x8.5), hardcover case wrap, premium color, 80# coated, glossy
   // Full list: https://developers.lulu.com/pages/pod-packages
   const POD_PACKAGE_ID = "0850X0850.FC.PRE.CW.080CW444.GXX";
+  const safeQuantity = Math.max(1, Math.floor(quantity));
 
   const payload = {
     external_id: orderId,
@@ -75,7 +88,7 @@ export async function submitPrintOrder({
     line_items: [
       {
         title: title?.trim() || "My Storybook",
-        quantity: 1,
+        quantity: safeQuantity,
         printable_normalization: {
           cover: { source_url: coverPdfUrl },
           interior: { source_url: interiorPdfUrl },

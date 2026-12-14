@@ -96,6 +96,8 @@ export interface Order {
   lulu_order_id: string | null;
   status: OrderStatus;
   shipping_address: ShippingAddress;
+  quantity: number;
+  shipping_cents: number;
   amount_cents: number;
   created_at: string;
 }

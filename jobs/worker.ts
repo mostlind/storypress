@@ -371,10 +371,20 @@ new Worker<GenerateStorybookJob>(
       return { storybookId: storybook.id };
     } catch (err) {
       console.error("[generate-storybook] Failed:", err);
-      await supabase
+      const { error: projErr } = await supabase
         .from("projects")
         .update({ status: "failed" })
         .eq("id", projectId);
+      if (projErr) {
+        console.error(
+          `[generate-storybook] Failed to mark project ${projectId} as failed:`,
+          projErr.message,
+        );
+      }
+      await supabase
+        .from("storybooks")
+        .update({ status: "failed" })
+        .eq("project_id", projectId);
       throw err;
     }
   },
@@ -466,7 +476,11 @@ new Worker<GeneratePdfJob>(
       console.log(
         `[generate-pdf] Enqueuing print order submission for order ${orderId}`,
       );
-      await getSubmitPrintOrderQueue().add("submit-print-order", { orderId });
+      await getSubmitPrintOrderQueue().add(
+        "submit-print-order",
+        { orderId },
+        { jobId: `submit-print-${orderId}` },
+      );
     } else {
       console.log(
         `[generate-pdf] No orderId provided, skipping print submission`,
@@ -492,6 +506,19 @@ new Worker<SubmitPrintOrderJob>(
       .single();
 
     if (!order) throw new Error("Order not found");
+
+    // Idempotency: never double-submit an order that was already sent to Lulu
+    if (
+      order.lulu_order_id ||
+      ["submitted_to_printer", "printing", "shipped", "delivered"].includes(
+        order.status,
+      )
+    ) {
+      console.log(
+        `[submit-print-order] Order ${orderId} already submitted (lulu_order_id=${order.lulu_order_id}, status=${order.status}); skipping.`,
+      );
+      return;
+    }
 
     const { pdf_path: interiorPath, cover_pdf_path: coverPath } =
       order.storybooks;
@@ -521,6 +548,7 @@ new Worker<SubmitPrintOrderJob>(
       luluOrder = await submitPrintOrder({
         orderId,
         title: order.projects?.title,
+        quantity: order.quantity ?? 1,
         interiorPdfUrl: interiorUrlData.signedUrl,
         coverPdfUrl: coverUrlData.signedUrl,
         shippingAddress: order.shipping_address,

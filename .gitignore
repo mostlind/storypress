@@ -22,3 +22,7 @@ template
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+
+# Playwright
+playwright-report/
+test-results/

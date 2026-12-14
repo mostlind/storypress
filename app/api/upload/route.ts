@@ -1,12 +1,26 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { checkRateLimit } from "@/lib/rate-limit";
 import sharp from "sharp";
+
+const MAX_PHOTOS_PER_PROJECT = 40;
 
 export async function POST(req: NextRequest) {
   const supabase = await createSupabaseServerClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const rl = checkRateLimit(`upload:${user.id}`, {
+    limit: 20,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rl.ok) {
+    return NextResponse.json(
+      { error: "Too many uploads. Please wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
+    );
+  }
 
   const formData = await req.formData();
   const projectId = formData.get("projectId") as string;
@@ -25,6 +39,20 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+
+  const { count: existingPhotoCount } = await supabase
+    .from("photos")
+    .select("id", { count: "exact", head: true })
+    .eq("project_id", projectId);
+
+  if ((existingPhotoCount ?? 0) + files.length > MAX_PHOTOS_PER_PROJECT) {
+    return NextResponse.json(
+      {
+        error: `You can upload up to ${MAX_PHOTOS_PER_PROJECT} photos per storybook.`,
+      },
+      { status: 400 },
+    );
+  }
 
   const uploaded: { id: string; public_url: string }[] = [];
   let lastError: string | null = null;

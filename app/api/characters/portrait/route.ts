@@ -8,6 +8,8 @@ import {
   stripFacialDetails,
 } from "@/lib/gemini";
 import { ownsCharacterInProject } from "@/lib/ownership";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { consumePortraitQuota } from "@/lib/quotas";
 
 // Real photos sent with the portrait (and turnaround) request.
 const MAX_PORTRAIT_PHOTOS = 3;
@@ -33,6 +35,37 @@ export async function POST(req: NextRequest) {
     !(await ownsCharacterInProject(supabase, characterId, projectId, user.id))
   ) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  const rl = checkRateLimit(`portrait:${user.id}`, {
+    limit: 15,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rl.ok) {
+    return NextResponse.json(
+      { error: "Too many portrait requests. Please wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
+    );
+  }
+
+  const { data: projectRow } = await supabase
+    .from("projects")
+    .select("ebook_unlocked")
+    .eq("id", projectId)
+    .eq("user_id", user.id)
+    .single();
+
+  const portraitQuota = await consumePortraitQuota(
+    projectId,
+    Boolean(projectRow?.ebook_unlocked),
+  );
+  if (!portraitQuota.ok) {
+    return NextResponse.json(
+      {
+        error: `You've reached the limit of ${portraitQuota.limit} portrait generations for this project.`,
+      },
+      { status: 429 },
+    );
   }
 
   const resolvedName = name ?? "Character";

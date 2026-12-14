@@ -1,6 +1,9 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
+import {
+  createSupabaseServerClient,
+  createSupabaseServiceClient,
+} from "@/lib/supabase-server";
 import { createEbookPaymentIntent, EBOOK_PRICE_CENTS } from "@/lib/stripe";
 import { z } from "zod";
 
@@ -58,13 +61,22 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  await supabase
+  const serviceSupabase = createSupabaseServiceClient();
+  const { error: updateError } = await serviceSupabase
     .from("projects")
     .update({
       contact_email: email,
       ebook_stripe_payment_intent_id: paymentIntent.id,
     })
     .eq("id", projectId);
+
+  if (updateError) {
+    console.error("[ebook/checkout] Failed to save payment intent:", updateError);
+    return NextResponse.json(
+      { error: "Failed to save payment session" },
+      { status: 500 },
+    );
+  }
 
   return NextResponse.json({
     clientSecret: paymentIntent.client_secret,

@@ -78,11 +78,11 @@ const FAQS = [
   },
   {
     q: "How does pricing work?",
-    a: "Interviewing, uploading photos, and painting your character portraits are free. Unlocking the full Digital Storybook — all 12 illustrated pages, cover art, and up to 15 regenerations — is $7.99. If you order a printed hardcover ($49.99, shipping included), your $7.99 is credited in full so you only pay $42.00.",
+    a: "Interviewing, uploading photos, and painting your character portraits are free. Unlocking the full Digital Storybook — all 12 illustrated pages, cover art, and up to 15 regenerations — is $7.99. Your $7.99 is credited in full toward your first printed hardcover ($59.99 + $8.99 shipping). Order 2 copies for $99 or 3 copies for $135 with free shipping.",
   },
   {
     q: "Can I order more than one copy?",
-    a: "Yes. Once a book is finished you can reorder it as many times as you like — handy for siblings, grandparents, and wedding parties.",
+    a: "Yes. Bundle 2 hardcovers for $99 or 3 for $135 (both with free shipping), or reorder additional copies anytime — handy for siblings, grandparents, and wedding parties.",
   },
   {
     q: "Who owns the book?",
@@ -110,11 +110,11 @@ const EBOOK_INCLUDED = [
 ];
 
 const HARDCOVER_INCLUDED = [
-  '8×8" square hardcover, premium color interior',
+  '8.5" × 8.5" square hardcover, premium color interior',
   "24 printed pages + glossy custom wrap cover",
   "Everything from your Digital Storybook ready for print",
-  "Printing and shipping included",
-  "Pay just $42.00 after your $7.99 eBook credit ($49.99 total)",
+  "Your $7.99 eBook fee credited on your first print order",
+  "Bundle & save with free shipping: 2 for $99 · 3 for $135",
 ];
 
 export default function LandingPage() {
@@ -216,9 +216,10 @@ export default function LandingPage() {
                 Free to chat and paint your cast portraits. Unlock your 12-page
                 illustrated Digital Storybook for{" "}
                 <strong className="font-medium text-stone-700">$7.99</strong> —
-                credited in full toward a{" "}
-                <strong className="font-medium text-stone-700">$49.99</strong>{" "}
-                printed hardcover ($42.00 after credit, shipping included).
+                credited in full toward your first{" "}
+                <strong className="font-medium text-stone-700">$59.99</strong>{" "}
+                hardcover (+$8.99 shipping, or 2 for $99 / 3 for $135 with free
+                shipping).
               </p>
             </div>
 
@@ -362,12 +363,13 @@ export default function LandingPage() {
               <div className="flex flex-1 flex-col px-8 py-10 text-center">
                 <p className="flex items-baseline justify-center gap-2">
                   <span className="text-5xl font-semibold tracking-tight text-ink">
-                    $42.00
+                    $59.99
                   </span>
-                  <span className="text-stone-500">after credit</span>
+                  <span className="text-stone-500">+ $8.99 shipping</span>
                 </p>
                 <p className="mt-2 text-xs text-stone-500">
-                  $49.99 total ($7.99 eBook fee credited automatically)
+                  $52.00 + shipping after your $7.99 credit · Free shipping on
+                  2+ copies (2 for $99 · 3 for $135)
                 </p>
                 <ul className="mx-auto mt-8 flex-1 space-y-3 text-left">
                   {HARDCOVER_INCLUDED.map((item) => (

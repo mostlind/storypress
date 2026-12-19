@@ -40,18 +40,47 @@ variable "initial_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "supabase_organization_id" {
+  description = "Supabase organization slug/ID (from dashboard URL). Required when any environment sets `supabase`."
+  type        = string
+  default     = null
+}
+
 variable "environments" {
-  description = "Per-environment Cloud Run and Cloud Build configuration"
+  description = "Per-environment Cloud Run, Cloud Build, and optional Supabase configuration"
   type = map(object({
     service_name                       = string
-    branch_pattern                     = string
-    next_public_supabase_url           = string
-    next_public_supabase_anon_key      = string
+    branch_pattern                     = optional(string, null)
+    tag_pattern                        = optional(string, null)
+    next_public_supabase_url           = optional(string, null)
+    next_public_supabase_anon_key      = optional(string, null)
     next_public_stripe_publishable_key = string
     lulu_api_base                      = string
     min_instances                      = optional(number, 0)
     max_instances                      = optional(number, 1)
     cpu                                = optional(string, "2")
     memory                             = optional(string, "2Gi")
+    supabase = optional(object({
+      project_name  = string
+      region        = optional(string, "us-east-1")
+      instance_size = optional(string, "micro")
+      site_url      = optional(string, "http://localhost:3000")
+    }), null)
   }))
+
+  validation {
+    condition = alltrue([
+      for _, cfg in var.environments :
+      (cfg.branch_pattern != null) != (cfg.tag_pattern != null)
+    ])
+    error_message = "Each environment must set exactly one of `branch_pattern` or `tag_pattern`."
+  }
+
+  validation {
+    condition = alltrue([
+      for _, cfg in var.environments :
+      cfg.supabase != null || (cfg.next_public_supabase_url != null && cfg.next_public_supabase_anon_key != null)
+    ])
+    error_message = "Each environment must either set a `supabase` block or provide both `next_public_supabase_url` and `next_public_supabase_anon_key`."
+  }
 }

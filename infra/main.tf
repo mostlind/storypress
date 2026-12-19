@@ -27,6 +27,22 @@ locals {
       }
     }
   ]...)
+
+  env_supabase_url = {
+    for env_name, cfg in var.environments : env_name => (
+      cfg.supabase != null
+      ? "https://${supabase_project.this[env_name].id}.supabase.co"
+      : cfg.next_public_supabase_url
+    )
+  }
+
+  env_supabase_anon_key = {
+    for env_name, cfg in var.environments : env_name => (
+      cfg.supabase != null
+      ? nonsensitive(data.supabase_apikeys.this[env_name].anon_key)
+      : cfg.next_public_supabase_anon_key
+    )
+  }
 }
 
 # --- Enable required GCP APIs ---
@@ -112,11 +128,11 @@ resource "google_cloud_run_v2_service" "app" {
 
       env {
         name  = "NEXT_PUBLIC_SUPABASE_URL"
-        value = each.value.next_public_supabase_url
+        value = local.env_supabase_url[each.key]
       }
       env {
         name  = "NEXT_PUBLIC_SUPABASE_ANON_KEY"
-        value = each.value.next_public_supabase_anon_key
+        value = local.env_supabase_anon_key[each.key]
       }
       env {
         name  = "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY"
@@ -154,6 +170,7 @@ resource "google_cloud_run_v2_service" "app" {
   depends_on = [
     google_project_service.apis,
     google_secret_manager_secret_iam_member.cloud_run_accessor,
+    google_secret_manager_secret_version.supabase_service_role_key,
   ]
 }
 
@@ -195,7 +212,7 @@ resource "google_project_iam_member" "cloudbuild_roles" {
 resource "google_cloudbuild_trigger" "deploy" {
   for_each = var.environments
 
-  name            = "deploy-${each.value.service_name}"
+  name = "deploy-${each.value.service_name}"
   # 1st-gen GitHub App connections live in "global" (the build still pushes/deploys to var.region)
   location        = "global"
   description     = "Build and deploy ${each.value.service_name} from ${var.github_owner}/${var.github_repo}"
@@ -207,6 +224,7 @@ resource "google_cloudbuild_trigger" "deploy" {
     name  = var.github_repo
     push {
       branch = each.value.branch_pattern
+      tag    = each.value.tag_pattern
     }
   }
 
@@ -215,8 +233,8 @@ resource "google_cloudbuild_trigger" "deploy" {
     _REPOSITORY                         = var.repository_name
     _IMAGE_NAME                         = var.image_name
     _SERVICE_NAME                       = each.value.service_name
-    _NEXT_PUBLIC_SUPABASE_URL           = each.value.next_public_supabase_url
-    _NEXT_PUBLIC_SUPABASE_ANON_KEY      = each.value.next_public_supabase_anon_key
+    _NEXT_PUBLIC_SUPABASE_URL           = local.env_supabase_url[each.key]
+    _NEXT_PUBLIC_SUPABASE_ANON_KEY      = local.env_supabase_anon_key[each.key]
     _NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = each.value.next_public_stripe_publishable_key
   }
 

@@ -14,3 +14,15 @@ output "secret_ids" {
   description = "Secret Manager secret IDs that need values populated"
   value       = sort([for s in google_secret_manager_secret.app : s.secret_id])
 }
+
+output "supabase_project_refs" {
+  description = "Supabase project ref IDs for Terraform-managed environments"
+  value = {
+    for env, proj in supabase_project.this : env => proj.id
+  }
+}
+
+output "supabase_urls" {
+  description = "Supabase API URLs by environment"
+  value       = local.env_supabase_url
+}

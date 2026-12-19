@@ -1,7 +1,8 @@
-project_id   = "storypress-493121"
-region       = "us-central1"
-github_owner = "mostlind"
-github_repo  = "storypress"
+project_id               = "storypress-493121"
+region                   = "us-central1"
+github_owner             = "mostlind"
+github_repo              = "storypress"
+supabase_organization_id = "your-supabase-org-slug" # From https://supabase.com/dashboard/org/<slug>
 
 environments = {
   dev = {
@@ -17,17 +18,21 @@ environments = {
     memory                             = "2Gi"
   }
 
-  # Uncomment when ready for production:
+  # Uncomment when ready for production (Terraform creates & wires the Supabase project):
   # prod = {
   #   service_name                       = "fablebound"
-  #   branch_pattern                     = "^prod$"
-  #   next_public_supabase_url           = "https://your-prod-project.supabase.co"
-  #   next_public_supabase_anon_key      = "your-prod-anon-key"
+  #   tag_pattern                        = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
   #   next_public_stripe_publishable_key = "pk_live_..."
   #   lulu_api_base                      = "https://api.lulu.com"
-  #   min_instances                      = 1
+  #   min_instances                      = 0 # Bump to 1 before driving real traffic (or move Redis to Upstash)
   #   max_instances                      = 1
-  #   cpu                                = "2"
+  #   cpu                                = "1" # "2" if PDF generation needs more headroom (~$90-100/mo when min_instances=1)
   #   memory                             = "2Gi"
+  #   supabase = {
+  #     project_name  = "fablebound-prod"
+  #     region        = "us-east-1" # Closest AWS region to us-central1 (or us-east-2)
+  #     instance_size = "micro"
+  #     site_url      = "https://your-domain.com"
+  #   }
   # }
 }
